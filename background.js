@@ -83,11 +83,14 @@ async function boardLive(site, mode) {
 }
 // SPOTR's list + TRUCKR's own list of a board -> one list (nothing missed if either one reached it)
 const liveKey = (site, l) => site === 'truckstop' ? String(l.loadId || l.id || '') : String(l.postingId || l.shipmentId || '');
+let chgT1 = null, chgT2 = null;
+const updAt = l => { const h = (l && l.history) || {}; return (h.updated && h.updated.when) || (h.serviced && h.serviced.when) || l.updateDateTime || ''; };
+// SPOTR's copy of a post's details is used only when it's the same version of the post TRUCKR read
 function mergeLive(site, a, b) {
   const okA = a && a.ok, okB = b && b.ok;
   if (!okA && !okB) return a || b || null;
   const loads = [], seen = new Map();
-  [okB ? b.loads : [], okA ? a.loads : []].forEach(list => (list || []).forEach(l => { const k = liveKey(site, l); if (k && seen.has(k)) { if (l.full && !seen.get(k).full) seen.get(k).full = l.full; return; } if (k) seen.set(k, l); loads.push(l); }));
+  [okB ? b.loads : [], okA ? a.loads : []].forEach(list => (list || []).forEach(l => { const k = liveKey(site, l); if (k && seen.has(k)) { const mine = seen.get(k); if (l.full && !mine.full && updAt(l) === updAt(mine)) mine.full = l.full; return; } if (k) seen.set(k, l); loads.push(l); }));
   return { ok: true, loads, via: [okA ? 'SPOTR' : '', okB ? 'TRUCKR' : ''].filter(Boolean).join(' + ') };
 }
 
@@ -286,6 +289,11 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
       const s2 = await getStore(); const sid = await spotrId(false);
       let spotr = null; if (sid) { try { const e = await chrome.management.get(sid); spotr = { name: e.name, version: e.version }; } catch (e) { /* */ } }
       return respond({ accounts: s2.accounts || {}, settings: s2.settings, spotr });
+    }
+    if (msg.type === 'BOARD_CHANGED') { // you just saved a change to a post on DAT / Truckstop: re-read your posts so the next reply has it
+      clearTimeout(chgT1); clearTimeout(chgT2);
+      chgT1 = setTimeout(() => sync('light'), 2500); chgT2 = setTimeout(() => sync('light'), 12000); // again once the board has finished saving
+      return respond({ ok: true });
     }
     if (msg.type === 'BOARD_OPEN') { const r = await fromTabs(msg.site); if (r && r.ok) { await adopt(msg.site, r); sync('light'); } else if (r && r.error === 'login') await setAccount(msg.site, { ok: false, error: 'signed out' }); return respond({ ok: true }); }
     if (msg.type === 'GET_BOOK') {
