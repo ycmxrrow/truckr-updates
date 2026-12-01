@@ -6,11 +6,12 @@
   const SITE = /dat\.com$/i.test(location.hostname) ? 'dat' : 'truckstop';
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const b64 = s => JSON.parse(atob(String(s).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')));
-  let datTok = '', datUser = '';
+  let datTok = '', datUser = '', chgT = null;
   window.addEventListener('message', e => {
     if (e.source !== window || !e.data) return;
     if (e.data.truckrcDatToken) datTok = e.data.truckrcDatToken;
     if (e.data.truckrcDatUser) datUser = e.data.truckrcDatUser;
+    if ((e.data.truckrcDatChanged || e.data.truckrTsChanged) && window.top === window) { clearTimeout(chgT); chgT = setTimeout(() => { try { chrome.runtime.sendMessage({ type: 'BOARD_CHANGED', site: SITE }).catch(() => {}); } catch (x) { /* reloading */ } }, 800); }
   });
   const onLogin = () => /login|sign-?in|auth0|okta/i.test(location.pathname + location.hostname) && !!document.querySelector('input[type="password"]');
   async function tokenHere() {

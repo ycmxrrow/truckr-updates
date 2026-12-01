@@ -13,8 +13,11 @@
     if (best) keep('Bearer ' + best);
   };
   const who = u => { const m = String(u || '').match(/identity\.api\.dat\.com\/account\/v1\/users\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i); if (m) { user = m[1]; window.postMessage({ truckrcDatUser: m[1] }, location.origin); } };
+  // you saved a change to a post on DAT (edit, refresh, repost, remove): tell TRUCKR to re-read your posts now
+  const isWrite = (m, u) => /^(post|put|patch|delete)$/i.test(m || '') && /^https:\/\/[a-z0-9.-]*freight\.api\.dat\.com\//i.test(u || '') && !/search|query|listingitems|lookup|estimate|rateview/i.test(u || '');
+  const changed = () => { try { window.postMessage({ truckrcDatChanged: Date.now() }, location.origin); } catch (e) { /* */ } };
   const oo = XMLHttpRequest.prototype.open, oh = XMLHttpRequest.prototype.setRequestHeader;
-  XMLHttpRequest.prototype.open = function (m, u) { this.__truckrcU = String(u); if (isApi(this.__truckrcU)) who(u); return oo.apply(this, arguments); };
+  XMLHttpRequest.prototype.open = function (m, u) { this.__truckrcU = String(u); this.__truckrcM = String(m || ''); if (isApi(this.__truckrcU)) who(u); if (isWrite(this.__truckrcM, this.__truckrcU)) this.addEventListener('loadend', () => { if (this.status >= 200 && this.status < 300) changed(); }); return oo.apply(this, arguments); };
   XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (/^authorization$/i.test(k) && isApi(this.__truckrcU)) keep(v); return oh.apply(this, arguments); };
   const of = window.fetch;
   window.fetch = function (u, o) {
@@ -22,6 +25,8 @@
       const url = String((u && u.url) || u); const h = (o && o.headers) || (u && u.headers);
       const a = h && (typeof h.get === 'function' ? h.get('Authorization') : (Array.isArray(h) ? (h.find(x => /^authorization$/i.test(x[0])) || [])[1] : (h.Authorization || h.authorization)));
       if (isApi(url)) { keep(a); who(url); }
+      const m = (o && o.method) || (u && u.method) || 'GET';
+      if (isWrite(m, url)) { const p = of.apply(this, arguments); p.then(r => { if (r && r.ok) changed(); }).catch(() => {}); return p; }
     } catch (e) { /* never break DAT */ }
     return of.apply(this, arguments);
   };
