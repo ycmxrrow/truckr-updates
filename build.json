@@ -1,9 +1,9 @@
 {
- "version": "1.1.18",
+ "version": "1.1.19",
  "files": {
   "offscreen.html": 113,
-  "popup.html": 8298,
-  "popup.js": 12630,
+  "popup.html": 8463,
+  "popup.js": 13074,
   "manifest.json": 2168,
   "README.txt": 5407,
   "update.html": 2240,
@@ -11,11 +11,11 @@
   "rules.json": 237,
   "update.js": 8736,
   "background.js": 29893,
-  "content/outlook.js": 27459,
+  "content/outlook.js": 29049,
   "content/dat-main.js": 3954,
   "content/board.js": 3577,
   "lib/boards.js": 5922,
-  "lib/truckr.js": 57665,
+  "lib/truckr.js": 58642,
   "content/ts-main.js": 1298
  }
 }

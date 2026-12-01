@@ -110,6 +110,12 @@
     if (check) $('acctMsg').textContent = 'Checked.';
   }
   $('checkAll').onclick = () => loadAccounts(true);
+  // TRUCKR stays off emails past the first one in a thread; this brings it back on the email that's open
+  $('showBar').onclick = async () => {
+    const [t] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const r = t ? await chrome.tabs.sendMessage(t.id, { type: 'SHOW_BAR' }).catch(() => null) : null;
+    $('showMsg').textContent = r && r.ok ? 'Shown on the open email.' : 'Open the email in Outlook first.';
+  };
   $('hiddenPage').onchange = () => saveAcct({ hiddenPage: $('hiddenPage').checked });
   chrome.storage.onChanged.addListener(async ch => {
     if (ch.accounts) { A.accounts = ch.accounts.newValue || {}; const { settings } = await chrome.storage.local.get('settings'); if (settings) A.settings = Object.assign({}, A.settings, settings); if (!$('tAccounts').hidden) renderAccounts(); }
