@@ -1,5 +1,5 @@
 {
- "version": "1.1.19",
+ "version": "1.1.20",
  "files": {
   "offscreen.html": 113,
   "popup.html": 8463,
@@ -15,7 +15,7 @@
   "content/dat-main.js": 3954,
   "content/board.js": 3577,
   "lib/boards.js": 5922,
-  "lib/truckr.js": 58642,
+  "lib/truckr.js": 59978,
   "content/ts-main.js": 1298
  }
 }
