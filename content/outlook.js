@@ -71,11 +71,13 @@
   // Alt+Shift+T or the popup's "Show on this email" brings it back for that one conversation.
   const REPLY_SUBJ = /^\s*(?:re|aw|sv|antw|odp|r)\s*:/i;
   const DONE = {}, FORCED = new Set();
-  chrome.storage.local.get('doneConvs').then(r => Object.assign(DONE, (r && r.doneConvs) || {})).catch(() => {});
+  // remembered per carrier: DAT's subject ("New London, OH to Benton Hbr, MI for 12/01") is the same for every carrier who asks
+  const doneKey = (conv, who) => conv && who ? conv + '|' + String(who).toLowerCase() : '';
+  chrome.storage.local.get('doneThreads').then(r => Object.assign(DONE, (r && r.doneThreads) || {})).catch(() => {});
   let doneT = null;
   const markDone = conv => {
     if (!conv || DONE[conv]) return; DONE[conv] = Date.now();
-    clearTimeout(doneT); doneT = setTimeout(async () => { try { const { doneConvs = {} } = await chrome.storage.local.get('doneConvs'); const all = Object.assign(doneConvs, DONE); Object.keys(all).forEach(k => { if (Date.now() - all[k] > 30 * 864e5) delete all[k]; }); await chrome.storage.local.set({ doneConvs: all }); } catch (e) { /* */ } }, 1500);
+    clearTimeout(doneT); doneT = setTimeout(async () => { try { const { doneThreads = {} } = await chrome.storage.local.get('doneThreads'); const all = Object.assign(doneThreads, DONE); Object.keys(all).forEach(k => { if (Date.now() - all[k] > 30 * 864e5) delete all[k]; }); await chrome.storage.local.set({ doneThreads: all }); } catch (e) { /* */ } }, 1500);
   };
   const REPLIED_RE = /From:\s*Collin Morrow|collin@fidefreight\.com>?\s*(?:\n|.){0,40}?wrote:|Collin Morrow\s*<?collin@fidefreight\.com>?\s*wrote:|On .{4,80}Collin Morrow.{0,60}wrote:/i;
   // when a message was sent (Outlook's date line above the body), for picking the carrier's first email in a thread
@@ -226,7 +228,7 @@
       if (ok) msg('Reply opened. Review it and hit Send.');
       else { try { await navigator.clipboard.writeText(txt.value); } catch (e) { /* */ } msg("Couldn't open the reply box, so it's copied. Click Reply and paste.", true); }
       if (ok && load.rate && (!ctx.load || ctx.load.rate !== load.rate) && load.uid && load.src !== 'manual') chrome.runtime.sendMessage({ type: 'SAVE_EDIT', uid: load.uid, edit: { rate: load.rate } }).catch(() => {});
-      if (ok) markDone(ctx.conv);
+      if (ok) markDone(doneKey(ctx.conv, inq.from && (inq.from.email || inq.from)));
       chrome.runtime.sendMessage({ type: 'LOG_REPLY', entry: { lane: inq.lane ? TR.laneText(inq.lane.o, inq.lane.d) : inq.subject, to: inq.from, mc: inq.mc, source: TR.sourceOf(inq, load), load: load.uid, edited: dirty, ok } }).catch(() => {});
       return ok;
     };
@@ -285,7 +287,15 @@
       const subj = subjectFor(b), from = senderFor(b), t = b.innerText || '';
       const conv = subj.replace(/^(?:\s*(?:re|fw|fwd)\s*:\s*)+/i, '').trim().toLowerCase();
       info.set(b, { subj, from, t, conv });
-      if (conv && (/@fidefreight\.com$/i.test(from.email || '') || REPLIED_RE.test(t))) { answered.add(conv); markDone(conv); }
+      if (conv && !/@fidefreight\.com$/i.test(from.email || '') && REPLIED_RE.test(t)) { answered.add(doneKey(conv, from.email)); markDone(doneKey(conv, from.email)); } // they quoted your answer
+    }
+    // your own message on screen answers the carrier it's addressed to (quoted "From: … <email>"), else the carriers who wrote before it
+    for (const b of all) {
+      const x = info.get(b); if (!x.conv || !/@fidefreight\.com$/i.test(x.from.email || '')) continue;
+      const quoted = ((x.t.match(/From:[^\n<]*<([^>\s]+@[^>\s]+)>/i) || [])[1] || '').toLowerCase();
+      for (const c of all) { const y = info.get(c); if (y.conv !== x.conv || /@fidefreight\.com$/i.test(y.from.email || '')) continue;
+        const who = (y.from.email || '').toLowerCase();
+        if (quoted ? quoted === who : mailTime(c) <= mailTime(b)) { answered.add(doneKey(x.conv, who)); markDone(doneKey(x.conv, who)); } }
     }
     // the carrier's first message in the conversation = the oldest one on screen
     const firstOf = new Map();
@@ -306,7 +316,7 @@
       if (inq.skip) { if (existing) existing.remove(); continue; }
       const m = TR.match(inq, BOOK);
       if (!inq.lane && !m.best) { if (existing) existing.remove(); continue; } // no lane and no sure load: not something TRUCKR should guess at
-      const quiet = !FORCED.has(conv) && (REPLY_SUBJ.test(subject) || answered.has(conv) || !!DONE[conv]); // past the first email: stay out of the way
+      const quiet = !FORCED.has(conv) && (REPLY_SUBJ.test(subject) || answered.has(doneKey(conv, from.email)) || !!DONE[doneKey(conv, from.email)]); // past the first email: stay out of the way
       if (quiet || (conv && (seenConv.has(conv) || (!FORCED.has(conv) && firstOf.get(conv) && firstOf.get(conv) !== body)))) { if (existing) existing.remove(); continue; }
       if (conv) seenConv.add(conv);
       const host = existing || document.createElement('truckr-bar');
