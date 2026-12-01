@@ -67,6 +67,16 @@
     return '';
   }
 
+  // a thread you've already answered (or a reply in any thread: "RE:") never opens TRUCKR on its own.
+  // Alt+Shift+T or the popup's "Show on this email" brings it back for that one conversation.
+  const REPLY_SUBJ = /^\s*(?:re|aw|sv|antw|odp|r)\s*:/i;
+  const DONE = {}, FORCED = new Set();
+  chrome.storage.local.get('doneConvs').then(r => Object.assign(DONE, (r && r.doneConvs) || {})).catch(() => {});
+  let doneT = null;
+  const markDone = conv => {
+    if (!conv || DONE[conv]) return; DONE[conv] = Date.now();
+    clearTimeout(doneT); doneT = setTimeout(async () => { try { const { doneConvs = {} } = await chrome.storage.local.get('doneConvs'); const all = Object.assign(doneConvs, DONE); Object.keys(all).forEach(k => { if (Date.now() - all[k] > 30 * 864e5) delete all[k]; }); await chrome.storage.local.set({ doneConvs: all }); } catch (e) { /* */ } }, 1500);
+  };
   const REPLIED_RE = /From:\s*Collin Morrow|collin@fidefreight\.com>?\s*(?:\n|.){0,40}?wrote:|Collin Morrow\s*<?collin@fidefreight\.com>?\s*wrote:|On .{4,80}Collin Morrow.{0,60}wrote:/i;
   // when a message was sent (Outlook's date line above the body), for picking the carrier's first email in a thread
   function mailTime(body) {
@@ -216,6 +226,7 @@
       if (ok) msg('Reply opened. Review it and hit Send.');
       else { try { await navigator.clipboard.writeText(txt.value); } catch (e) { /* */ } msg("Couldn't open the reply box, so it's copied. Click Reply and paste.", true); }
       if (ok && load.rate && (!ctx.load || ctx.load.rate !== load.rate) && load.uid && load.src !== 'manual') chrome.runtime.sendMessage({ type: 'SAVE_EDIT', uid: load.uid, edit: { rate: load.rate } }).catch(() => {});
+      if (ok) markDone(ctx.conv);
       chrome.runtime.sendMessage({ type: 'LOG_REPLY', entry: { lane: inq.lane ? TR.laneText(inq.lane.o, inq.lane.d) : inq.subject, to: inq.from, mc: inq.mc, source: TR.sourceOf(inq, load), load: load.uid, edited: dirty, ok } }).catch(() => {});
       return ok;
     };
@@ -274,7 +285,7 @@
       const subj = subjectFor(b), from = senderFor(b), t = b.innerText || '';
       const conv = subj.replace(/^(?:\s*(?:re|fw|fwd)\s*:\s*)+/i, '').trim().toLowerCase();
       info.set(b, { subj, from, t, conv });
-      if (conv && (/@fidefreight\.com$/i.test(from.email || '') || REPLIED_RE.test(t))) answered.add(conv);
+      if (conv && (/@fidefreight\.com$/i.test(from.email || '') || REPLIED_RE.test(t))) { answered.add(conv); markDone(conv); }
     }
     // the carrier's first message in the conversation = the oldest one on screen
     const firstOf = new Map();
@@ -295,7 +306,8 @@
       if (inq.skip) { if (existing) existing.remove(); continue; }
       const m = TR.match(inq, BOOK);
       if (!inq.lane && !m.best) { if (existing) existing.remove(); continue; } // no lane and no sure load: not something TRUCKR should guess at
-      if (conv && (answered.has(conv) || seenConv.has(conv) || (firstOf.get(conv) && firstOf.get(conv) !== body))) { if (existing) existing.remove(); continue; }
+      const quiet = !FORCED.has(conv) && (REPLY_SUBJ.test(subject) || answered.has(conv) || !!DONE[conv]); // past the first email: stay out of the way
+      if (quiet || (conv && (seenConv.has(conv) || (!FORCED.has(conv) && firstOf.get(conv) && firstOf.get(conv) !== body)))) { if (existing) existing.remove(); continue; }
       if (conv) seenConv.add(conv);
       const host = existing || document.createElement('truckr-bar');
       host.dataset.k = k;
@@ -319,14 +331,21 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
   function stop() { obs.disconnect(); try { chrome.storage.onChanged.removeListener(onStore); } catch (e) { /* */ } }
   window.__truckrOutlook = { stop };
+  // bring TRUCKR back on the conversation(s) open on screen
+  function showHere() {
+    bodies().filter(vis).forEach(b => { const c = subjectFor(b).replace(/^(?:\s*(?:re|fw|fwd)\s*:\s*)+/i, '').trim().toLowerCase(); if (c) FORCED.add(c); });
+    document.querySelectorAll('truckr-bar').forEach(b => { b.dataset.k = ''; });
+    kick();
+  }
 
   chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     if (msg.type === 'REPLY_OPEN') {
       const bars = [...document.querySelectorAll('truckr-bar')].filter(b => b.style.display !== 'none' && vis(b));
       const b = bars.sort((a, c) => Math.abs(a.getBoundingClientRect().top) - Math.abs(c.getBoundingClientRect().top))[0];
       if (b && b._reply) { b._reply().then(ok => respond({ ok })); return true; }
-      respond({ ok: false });
+      showHere(); respond({ ok: false, shown: true }); // no bar on this email (an answered thread): bring it back
     }
+    if (msg.type === 'SHOW_BAR') { showHere(); respond({ ok: true }); }
   });
   loadBook().then(kick);
 })();
