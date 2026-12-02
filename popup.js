@@ -71,7 +71,7 @@
     const who = a.who || {}, mine = same(who);
     const dot = !use ? '' : a.ok ? (mine === false ? 'mid' : 'ok') : a.error ? 'bad' : '';
     const whoTxt = a.ok ? `Signed in${who.name || who.email ? ' as <b>' + esc(who.name || '') + '</b>' + (who.email ? ' · ' + esc(who.email) : '') : ''}${k === 'salesforce' && a.host ? ' · ' + esc(a.host) : ''}${a.at ? ' <span class="muted">(checked ' + esc(new Date(a.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + ')</span>' : ''}`
-      : a.error === 'signed out' ? 'Signed out. Sign in again.' : a.error ? 'Not signed in yet.' : 'Not checked yet.';
+      : a.error === 'elsewhere' ? '<b>In use on your other computer.</b> TRUCKR is waiting so it won\u2019t sign you out there.' : a.error === 'signed out' ? 'Signed out. Sign in again.' : a.error ? 'Not signed in yet.' : 'Not checked yet.';
     const warn = a.ok && mine === false ? (k === 'truckstop' ? `<div class="warn">Signed in with ${esc(who.name || who.email)}'s login. Fine if that's the shared company account: TRUCKR still reads every post on it (yours and posts made "Post As" you). Otherwise switch to your own login.</div>`
       : `<div class="warn">This is not your account. Sign out of ${NAMES[k]} in Chrome and sign in as yourself, or TRUCKR will answer from someone else's loads.</div>`) : '';
     const extra = k === 'truckstop' ? `<label class="chk"><input type="checkbox" data-opt="tsOnlyMine" ${st.tsOnlyMine !== false ? 'checked' : ''}> Only loads I posted (off: teammates' posts on the shared Truckstop account count too, yours win a tie)</label>`
@@ -79,7 +79,7 @@
     return `<div class="acct" data-k="${k}">
       <div class="h"><span class="dot ${dot}"></span><b>${NAMES[k]}</b><span class="sp"></span><label class="chk"><input type="checkbox" data-use="${k}" ${use ? 'checked' : ''}> Use</label></div>
       <div class="who">${use ? whoTxt : '<span class="muted">Not used.</span>'}</div>${use ? warn : ''}
-      ${use ? `<div class="btns"><button class="ghost" data-signin="${k}">${a.ok ? 'Switch account' : 'Sign in'}</button><button class="ghost" data-recheck="${k}">Check again</button></div>${extra}` : ''}
+      ${use ? `<div class="btns">${a.error === 'elsewhere' ? `<button class="ghost" data-usehere="${k}">Use it here</button>` : ''}<button class="ghost" data-signin="${k}">${a.ok ? 'Switch account' : 'Sign in'}</button><button class="ghost" data-recheck="${k}">Check again</button></div>${extra}` : ''}
     </div>`;
   }
   function renderAccounts() {
@@ -87,6 +87,7 @@
     const sp = A.spotr ? `<div class="acct"><div class="h"><span class="dot ok"></span><b>${esc(A.spotr.name)} v${esc(A.spotr.version)}</b></div><div class="who muted">Connected: its posting records add the customer's email details.</div></div>`
       : `<div class="acct"><div class="h"><span class="dot bad"></span><b>SPOTR</b></div><div class="who muted">Not found: turn SPOTR on in chrome://extensions. TRUCKR keeps answering from its own DAT, Truckstop and Salesforce reads meanwhile.</div></div>`;
     $('accts').innerHTML = ['dat', 'truckstop', 'salesforce'].map(card).join('') + sp;
+    $('accts').querySelectorAll('[data-usehere]').forEach(b => { b.onclick = async () => { b.disabled = true; b.textContent = 'Taking over\u2026'; try { await chrome.runtime.sendMessage({ type: 'TRUCKR_USE_HERE', site: b.dataset.usehere }); } catch (e) {} location.reload(); }; });
     $('accts').querySelectorAll('[data-signin]').forEach(b => { b.onclick = () => {
       const k = b.dataset.signin; const host = String(A.settings.sfHost || (A.accounts.salesforce || {}).host || '').replace(/^https?:\/\//, '');
       const url = k === 'salesforce' ? (host ? `https://${host}/` : 'https://login.salesforce.com/') : SIGNIN[k];

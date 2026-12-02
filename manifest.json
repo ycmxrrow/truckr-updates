@@ -1,7 +1,7 @@
 {
  "manifest_version": 3,
  "name": "TRUCKR",
- "version": "1.1.21",
+ "version": "1.1.22",
  "description": "TRUCKR by Collin Morrow: one-click replies to carriers asking about your DAT and Truckstop loads (PU, DEL, weight, length, commodity, rate, accessorials), cross-checked with Salesforce.",
  "permissions": [
   "storage",
@@ -22,7 +22,8 @@
   "https://api.github.com/*",
   "https://*.my.salesforce.com/*",
   "https://*.dat.com/*",
-  "https://*.truckstop.com/*"
+  "https://*.truckstop.com/*",
+  "http://127.0.0.1:47615/*"
  ],
  "background": {
   "service_worker": "background.js"

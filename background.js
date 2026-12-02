@@ -40,7 +40,11 @@ async function ensureOffscreen() {
 let offClose = null;
 function closeOffscreenSoon() { clearTimeout(offClose); offClose = setTimeout(async () => { if (Object.keys(tokWait).length) return closeOffscreenSoon(); try { if (await chrome.offscreen.hasDocument()) await chrome.offscreen.closeDocument(); } catch (e) { /* closed */ } }, 10000); }
 async function offMsg(m) { for (let k = 0; k < 4; k++) { try { return await chrome.runtime.sendMessage(m); } catch (e) { if (!/receiving end|establish connection/i.test(e.message) || k === 3) throw e; await sleep(300); } } }
-async function adopt(site, r) {
+// one active DAT / Truckstop session per login: when your other computer takes over, TRUCKR waits instead of taking it back
+const ELSE_K = 'truckrElsewhere';
+async function elseMap() { try { return (await chrome.storage.local.get(ELSE_K))[ELSE_K] || {}; } catch (e) { return {}; } }
+async function setElse(site, on) { const m = await elseMap(); if (on) m[site] = Date.now(); else delete m[site]; try { await chrome.storage.local.set({[ELSE_K]: m}); } catch (e) {} }
+async function adopt(site, r) { await setElse(site, false);   /* you're using it on this computer */
   const v = { ok: true, jwt: r.jwt, tok: r.tok, user: r.user, exp: r.exp || 0, at: Date.now() };
   await saveTok(site, v);
   try { const who = site === 'dat' ? await BOARDS.datWho(v.tok, v.user) : BOARDS.tsWho(v.jwt); await setAccount(site, { ok: true, error: '', who }); } catch (e) { await setAccount(site, { ok: true, error: '' }); }
@@ -52,7 +56,8 @@ async function boardToken(site, mode, force) {
   tokWait[site] = (async () => {
     const S = (await getStore()).settings;
     let r = await fromTabs(site);
-    if (!(r && r.ok) && mode === 'full' && S.hiddenPage !== false && !(r && r.error === 'login')) {
+    const waiting = !!(await elseMap())[site] && force !== 'here';   /* in use on your other computer: don't take it back */
+    if (!(r && r.ok) && mode === 'full' && S.hiddenPage !== false && !(r && r.error === 'login') && !waiting) {
       try { await ensureOffscreen(); r = await offMsg({ target: 'truckrc-offscreen', type: 'TOKEN', site, url: SITES[site].url, timeout: 30000 }); }
       catch (e) { r = { ok: false, error: e.message }; }
       offMsg({ target: 'truckrc-offscreen', type: 'DROP', site }).catch(() => {});
@@ -60,8 +65,8 @@ async function boardToken(site, mode, force) {
     }
     if (!(r && r.ok)) {
       const meanwhile = await cachedTok(site); if (meanwhile) return meanwhile;
-      const err = r && r.error === 'login' ? 'signed out' : mode === 'full' ? 'not signed in' : 'not checked yet';
-      if (mode === 'full' || (r && r.error === 'login')) await setAccount(site, { ok: false, error: err });
+      const err = r && r.error === 'login' ? 'signed out' : waiting ? 'elsewhere' : mode === 'full' ? 'not signed in' : 'not checked yet';
+      if (mode === 'full' || waiting || (r && r.error === 'login')) await setAccount(site, { ok: false, error: err });
       return { ok: false, error: err };
     }
     return adopt(site, r);
@@ -76,7 +81,7 @@ async function boardLive(site, mode) {
     const t = await boardToken(site, mode, attempt > 0);
     if (!t.ok) return { ok: false, error: t.error };
     const r = await Promise.race([site === 'dat' ? BOARDS.datList(t.tok) : BOARDS.tsList(t.jwt, S.tsOnlyMine === true), sleep(25000).then(() => ({ ok: false, error: 'timeout' }))]);
-    if (r && r.error === 'stale') { await forgetToken(site); if (mode !== 'full') return { ok: false, error: 'sign-in expired' }; continue; }
+    if (r && r.error === 'stale') { await forgetToken(site); await setElse(site, true); await setAccount(site, { ok: false, error: 'elsewhere' }); return { ok: false, error: 'in use on your other computer' }; }   /* rejected: another computer took the session; wait, don't fight */
     return r;
   }
   return { ok: false, error: 'sign-in' };
@@ -388,3 +393,19 @@ chrome.commands.onCommand.addListener(async cmd => {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
   if (tab) chrome.tabs.sendMessage(tab.id, { type: 'REPLY_OPEN' }).catch(() => {});
 });
+chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+  if (!msg || msg.type !== 'TRUCKR_USE_HERE' || !SITES[msg.site]) return;
+  (async () => { await setElse(msg.site, false); const t = await boardToken(msg.site, 'full', 'here'); respond({ ok: !!(t && t.ok), error: t && t.error }); })();
+  return true;
+});   /* "Use it here": you chose this computer */
+// ---------- CLOSR bridge: EMAILR (inside CLOSR) hands TRUCKR a carrier email; TRUCKR answers with the same reply it writes in Outlook ----------
+const CLOSR_BR = 'http://127.0.0.1:47615'; let closrBrRunning = false;
+async function closrBridgeLoop() { if (closrBrRunning) return; closrBrRunning = true;
+  try { for (;;) { let j = null; try { const r = await fetch(CLOSR_BR + '/bridge/next?tool=truckr&wait=25', { cache: 'no-store' }); if (!r.ok) throw new Error('bridge'); j = await r.json(); } catch (e) { await new Promise(res => setTimeout(res, 15000)); continue; } if (j && j.job) await closrBridgeJob(j.job); } } finally { closrBrRunning = false; } }
+async function closrBridgeJob(job) { let out;
+  try { const st = await chrome.storage.local.get(['book', 'settings', 'customers', 'rules']); if (st.rules) TR.setRules(st.rules); const settings = Object.assign({}, TR.DEFAULTS, st.settings || {}); const m = job.msg || {};
+    const inq = TR.parseInquiry({ subject: m.subject || '', from: { email: m.addr || '', name: m.from || '' }, body: m.text || '' }, { customers: st.customers || [] }); const res = TR.match(inq, st.book || []); const load = res.best || (res.ranked && res.ranked[0] && res.ranked[0].load);
+    if (!load) out = { ok: false, error: (st.book || []).length ? 'TRUCKR could not match this email to one of your posted loads.' : 'TRUCKR has no posted loads yet. Open TRUCKR in Chrome so it can sync your DAT and Truckstop posts.' };
+    else out = { ok: true, reply: TR.buildReply(load, inq, settings), load: TR.laneText(load.origin, load.dest), sure: !!res.sure }; } catch (e) { out = { ok: false, error: 'TRUCKR: ' + (e && e.message || e) }; }
+  try { await fetch(CLOSR_BR + '/bridge/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ id: job.id }, out)) }); } catch (e) {} }
+chrome.alarms.create('closr-bridge', { periodInMinutes: 0.5 }); chrome.alarms.onAlarm.addListener(a => { if (a && a.name === 'closr-bridge') closrBridgeLoop(); }); closrBridgeLoop();
