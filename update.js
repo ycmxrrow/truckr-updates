@@ -50,8 +50,11 @@
   }
   async function folderOk(dir) {
     try {
-      const m = JSON.parse(await (await (await dir.getFileHandle('manifest.json')).getFile()).text());
-      return m.name === 'TRUCKR';
+      const txt = await (await (await dir.getFileHandle('manifest.json')).getFile()).text();
+      if (JSON.parse(txt).name !== 'TRUCKR') return false;
+      // it must be the folder Chrome is running TRUCKR from (a second copy in Downloads would never update the running one)
+      const mine = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).text();
+      return txt === mine;
     } catch (e) { return false; }
   }
   async function permitted(dir, ask) {
@@ -77,13 +80,13 @@
   const ready = async () => {
     if (!dir) { msg(`v${L.build.version} is ready. First, show TRUCKR where its folder is (one time only).`); $('link').hidden = false; $('go').hidden = true;
       $('hint').innerHTML = 'Pick the folder you loaded in chrome://extensions, e.g. <code>Documents\\TRUCKR</code>. When Chrome asks, choose <b>Allow on every visit</b> / <b>Edit files</b>.'; return; }
-    $('link').hidden = true; $('go').hidden = false;
+    $('link').hidden = false; $('link').textContent = 'Use a different folder'; $('go').hidden = false;
     msg(`v${L.build.version} is ready to install.`); $('hint').textContent = `Folder: ${dir.name}. Your settings and saved loads are kept.`;
   };
   $('link').onclick = async () => {
     try {
       const d = await window.showDirectoryPicker({ id: 'truckr', mode: 'readwrite' });
-      if (!(await folderOk(d))) { msg('That folder isn\'t TRUCKR (no TRUCKR manifest.json in it). Pick the folder you loaded in Chrome.', 'bad'); return; }
+      if (!(await folderOk(d))) { msg('That isn\'t the TRUCKR folder Chrome is running. In chrome://extensions, open TRUCKR\'s Details and pick the folder shown under Source.', 'bad'); return; }
       dir = d; await kv('dir', d); await ready();
     } catch (e) { if (e.name !== 'AbortError') msg('Could not use that folder: ' + e.message, 'bad'); }
   };

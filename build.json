@@ -1,5 +1,5 @@
 {
- "version": "1.1.22",
+ "version": "1.1.23",
  "files": {
   "offscreen.html": 113,
   "popup.html": 8463,
@@ -9,7 +9,7 @@
   "update.html": 2240,
   "offscreen.js": 1822,
   "rules.json": 237,
-  "update.js": 8736,
+  "update.js": 9103,
   "background.js": 33152,
   "content/outlook.js": 30151,
   "content/dat-main.js": 3954,
