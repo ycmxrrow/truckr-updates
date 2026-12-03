@@ -183,7 +183,10 @@ async function sync(mode) {
   syncing = (async () => {
     const t0 = Date.now();
     const live = mode === 'none' ? null : (mode || 'light');
-    const [r0, sf, ownDat, ownTs] = await Promise.all([askSpotr({ type: 'TRUCKR_LOADS', live: live || false }, mode === 'full' ? 60000 : 30000), sfLoads(),
+    /* a board your other computer is using: nobody on this computer signs back in to it (SPOTR's hidden page included), or the two computers keep kicking each other off */
+    const away = await elseMap(); const awayAny = Object.keys(away).length > 0;
+    const spotrLive = live ? (awayAny ? 'light' : live) : false;
+    const [r0, sf, ownDat, ownTs] = await Promise.all([askSpotr({ type: 'TRUCKR_LOADS', live: spotrLive }, mode === 'full' && !awayAny ? 60000 : 30000), sfLoads(),
       live ? boardLive('dat', live).catch(e => ({ ok: false, error: e.message })) : null, live ? boardLive('truckstop', live).catch(e => ({ ok: false, error: e.message })) : null]);
     // SPOTR down: TRUCKR's own board reads still answer carriers
     const r = Object.assign({ ok: true, posts: [], live: {}, equipment: [], options: [], customers: [] }, r0 && r0.ok ? r0 : {}, { salesforce: sf, spotrDown: !(r0 && r0.ok), spotrError: r0 && !r0.ok ? r0.error : '' });
@@ -211,7 +214,7 @@ async function sync(mode) {
       await chrome.storage.local.set({ book, bookAt: Date.now(), bookStatus: status, customers, boardSample: sample });
       if (mode === 'full') { lastFull = Date.now(); chrome.storage.session.set({ lastFull }).catch(() => {}); }
       // a quick check couldn't reach a board (its sign-in ran out): sign it back in right away with SPOTR's hidden page, no tab needed
-      else if (Object.values(status.live).some(v => !v.ok)) fullSoon();
+      else if (Object.entries(status.live).some(([k, v]) => !v.ok && !away[k] && !/elsewhere|other computer/i.test(v.error || ''))) fullSoon();   /* never to grab a board back from your other computer */
       return { ok: true, n: book.length, status };
     }
     // SPOTR not reachable: Salesforce + the last book + your saved loads
