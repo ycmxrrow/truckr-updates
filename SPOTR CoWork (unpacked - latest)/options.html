@@ -1,0 +1,135 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>SPOTR Settings</title>
+<style>
+  body{margin:0;font:13px Segoe UI,system-ui,Arial,sans-serif;color:#1b2333;background:#f7f5f3}
+  header{background:#1d2026;border-bottom:3px solid #ff5e14;color:#fff;padding:14px 24px;font-size:17px;font-weight:700}
+  main{max-width:1200px;margin:0 auto;padding:16px 24px 60px}
+  .card{background:#fff;border:1px solid #ece4de;border-radius:10px;padding:14px 16px;margin-bottom:16px}
+  h2{font-size:14px;margin:0 0 4px}
+  .muted{color:#6b7280;font-size:12px;margin-bottom:10px}
+  .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:#4a5568}
+  label.inline{flex-direction:row;align-items:center;gap:6px;font-size:13px;color:#1b2333}
+  input,select,textarea{font:13px Segoe UI,Arial;border:1px solid #c3cbd9;border-radius:5px;padding:5px 7px;background:#fff;color:#111;min-width:0}
+  table{border-collapse:collapse;width:100%}
+  th,td{border-bottom:1px solid #eef1f6;padding:4px 5px;text-align:left;vertical-align:middle}
+  th{font-size:11px;color:#4a5568;text-transform:uppercase;letter-spacing:.4px}
+  td input,td select{width:100%}
+  .wrap{overflow-x:auto}
+  button{cursor:pointer;border-radius:6px;border:1px solid #ff5e14;background:#ff5e14;color:#fff;font-weight:600;font-size:12px;padding:6px 12px}
+  button.ghost{background:#fff;color:#c2410c}
+  button.del{background:#fff;color:#b42318;border-color:#b42318;padding:3px 8px}
+  .recent div{padding:6px 0;border-bottom:1px dashed #eee;font-size:12px}
+  .bar{position:sticky;bottom:0;background:#fff;border-top:1px solid #ece4de;padding:10px 24px;display:flex;gap:10px;align-items:center}
+  #saved{color:#1a7f37;font-weight:600}
+  @media (max-width:800px){.grid{grid-template-columns:1fr 1fr}}
+
+  /* ---- Obsidian (CLOSR look) with Fide orange ---- */
+  :root{--ob-bg:#1f1f1e;--ob-panel:#2a2927;--ob-raise:#33322f;--ob-line:#3b3a37;--ob-fg:#f3f1ec;--ob-muted:#a9a69e;--fide:#ff5e14;--fide-hi:#ff8a4c;--fide-soft:rgba(255,94,20,.14);--ok:#4ac26b;--bad:#ff6b6b;color-scheme:dark}
+  body{background:var(--ob-bg)!important;color:var(--ob-fg)!important}
+  header{background:#171716!important;border-bottom:2px solid var(--fide)!important;color:var(--ob-fg)!important}
+  header a{color:var(--ob-fg)}
+  section{border-bottom-color:var(--ob-line)!important}
+  .card{background:var(--ob-panel)!important;border-color:var(--ob-line)!important;border-radius:10px}
+  h2,h4,label.inline{color:var(--ob-fg)!important}
+  h4,label,th,.muted{color:var(--ob-muted)!important}
+  input,select,textarea{background:var(--ob-bg)!important;color:var(--ob-fg)!important;border:1px solid var(--ob-line)!important;border-radius:8px!important}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--fide)!important}
+  th,td{border-bottom-color:var(--ob-line)!important}
+  button{background:var(--fide);border-color:var(--fide);color:#fff;border-radius:8px}
+  button:hover{background:var(--fide-hi);border-color:var(--fide-hi)}
+  button.ghost{background:transparent!important;color:var(--fide-hi)!important;border-color:var(--fide)!important}
+  button.del{background:transparent!important;color:var(--bad)!important;border-color:var(--bad)!important}
+  button.gear{border-color:var(--ob-line)!important}
+  .hist div,.recent div{border-bottom-color:var(--ob-line)!important}
+  .bar{background:var(--ob-panel)!important;border-top-color:var(--ob-line)!important}
+  #saved{color:var(--ok)!important}
+  #updMsg{background:var(--fide-soft)!important;border-bottom-color:var(--ob-line)!important;color:var(--ob-fg)}
+  [style*="background:#fff"],[style*="background: #fff"],[style*="background:#f7"],[style*="background:#fff4"],[style*="background:#fdf"],[style*="background:#eaf"]{background:var(--ob-panel)!important;color:var(--ob-fg)!important;border-color:var(--ob-line)!important}
+  ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--ob-line);border-radius:6px}::-webkit-scrollbar-track{background:transparent}
+</style></head>
+<body>
+<header>SPOT<span style="color:#ff5e14">R</span> <span style="font-weight:400;font-size:13px;opacity:.75">CoWork · Settings</span></header>
+<main>
+  <div class="card">
+    <h2>Board sign-ins</h2>
+    <div class="muted">SPOTR posts and quotes with whoever is signed in to DAT One and Truckstop in this Chrome. Check that it's you (your own profile) before posting.</div>
+    <div id="signins"></div>
+  </div>
+  <div class="card">
+    <h2>Paste an email (Outlook desktop app)</h2>
+    <div class="muted">Paste the whole email, including its From: line. The sender is detected automatically.</div>
+    <textarea id="pasteTxt" rows="6" style="width:100%" placeholder="Paste the email here"></textarea>
+    <div style="margin-top:8px;display:flex;gap:10px;align-items:center"><button id="pasteFind">Find loads</button><span class="muted" id="pasteMsg" style="margin:0"></span></div>
+    <div id="pasteBar"></div>
+  </div>
+  <div class="card">
+    <h2>Recent posts</h2>
+    <div id="recent" class="muted">None yet</div>
+  </div>
+  <div class="card">
+    <h2>Posting</h2>
+    <div class="muted">SPOTR opens DAT One and Truckstop side by side and fills both at the same moment. Turn on auto-post once you've seen a few fills come out right.</div>
+    <div class="grid" id="general"></div>
+  </div>
+  <div class="card">
+    <h2>Quick quote</h2>
+    <div class="muted">"Quote" on a lane reads Truckstop Rate Insights and the DAT market rate, adds your margin, and drafts the reply. Nothing gets posted. Each customer's margin is learned from the quotes you actually send them.</div>
+    <div class="grid" id="quote"></div>
+    <label style="margin-top:10px">Reply template. Fields: {first} {origin} {dest} {equipment} {pickup} {rate} {weight} {ref}<textarea data-p="quote.template" id="qtpl" rows="5" style="width:100%"></textarea></label>
+  </div>
+  <div class="card">
+    <h2>Board pages</h2>
+    <div class="muted">Easiest setup: open each post form, click the extension icon → "Set this page as the post page". "Steps" are buttons clicked in order if the form isn't open yet (comma separated).</div>
+    <div class="wrap"><table id="sites"></table></div>
+  </div>
+  <div class="card">
+    <h2>Smart fixes (learned from your edits)</h2>
+    <div class="muted">When you correct something before posting (trailer, commodity, a city, a missing weight), SPOTR remembers it and fixes the same thing by itself next time. You'll see "✓ Auto-fixed" on the email.</div>
+    <div class="wrap"><table id="fixes"></table></div>
+    <h2 style="margin-top:14px">Emails SPOTR couldn't read</h2>
+    <div class="muted">Emails from your customers that looked like a load or bid but SPOTR found no lane in. Send one to Claude to teach SPOTR that format.</div>
+    <div class="wrap"><table id="misses"></table></div>
+  </div>
+  <div class="card">
+    <h2>Customers (learned)</h2>
+    <div class="muted">Each post updates the customer's trailer, length, accessorials, commodity, hours, transit days and rate margin. "Lock" means that customer always gets that trailer. DAT commodity "note:first" = first part of their note (e.g. "Sheets on Skids").</div>
+    <div class="wrap"><table id="profiles"></table></div>
+    <div style="margin-top:8px"><button class="ghost" id="addProfile">+ Add customer</button></div>
+  </div>
+  <div class="card">
+    <h2>Equipment types</h2>
+    <div class="muted">Keywords find the trailer in an email. DAT / Truckstop text must match the dropdown option on each board (close matches work).</div>
+    <div class="wrap"><table id="equipment"></table></div>
+    <div style="margin-top:8px"><button class="ghost" id="addEq">+ Add equipment</button></div>
+  </div>
+  <div class="card">
+    <h2>Accessorials / load options</h2>
+    <div class="muted">Truckstop = "More Load Options" chips. DAT = checkbox labels. Separate multiple with "|".</div>
+    <div class="wrap"><table id="options"></table></div>
+  </div>
+  <div class="card">
+    <h2>Learned keywords</h2>
+    <div class="muted">Words from past bids and what they turned out to be. Used when a new customer doesn't say the trailer.</div>
+    <div class="wrap"><table id="keywords"></table></div>
+  </div>
+  <div class="card">
+    <h2>Diagnostics</h2>
+    <div class="muted">If something doesn't post or quote, click Copy and paste it to Claude. It has timings and the reason for every recent post and quote (no passwords).</div>
+    <button class="ghost" id="diagCopy">Copy diagnostics</button> <span id="diagMsg" class="muted"></span>
+    <div id="diagList" style="margin-top:8px;font-size:12px"></div>
+  </div>
+  <div class="card">
+    <h2>Backup</h2>
+    <div class="muted">Export everything the tool has learned (move it to another computer or share with a teammate).</div>
+    <button class="ghost" id="export">Export JSON</button>
+    <label class="ghost" style="display:inline-flex;flex-direction:row"><input type="file" id="import" accept=".json" style="display:none"><span style="cursor:pointer;border:1px solid #ff5e14;color:#ff5e14;border-radius:6px;padding:6px 12px;font-weight:600;font-size:12px">Import JSON</span></label>
+    <button class="del" id="resetSel">Clear taught fields</button>
+  </div>
+</main>
+<div class="bar"><button id="save">Save</button><span id="saved"></span></div>
+<script src="lib/edition.js"></script>
+<script src="lib/core.js"></script>
+<script src="lib/ui.js"></script>
+<script src="options.js"></script>
+</body></html>

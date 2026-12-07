@@ -1,0 +1,29 @@
+{
+ "version": "1.38.9",
+ "files": {
+  "offscreen.html": 193,
+  "popup.html": 5698,
+  "options.html": 9516,
+  "options.js": 22300,
+  "popup.js": 3892,
+  "manifest.json": 2952,
+  "README.txt": 2933,
+  "offscreen.js": 5226,
+  "background.js": 81031,
+  "content/poster.js": 101433,
+  "content/quadblu.js": 1217,
+  "content/email.js": 31353,
+  "content/dat-main.js": 3239,
+  "content/hatfield.js": 9434,
+  "lib/boards.js": 48955,
+  "lib/edition.js": 251,
+  "lib/core.js": 173866,
+  "lib/citygeo.js": 770731,
+  "lib/ui.js": 55757,
+  "lib/zips.js": 618547,
+  "lib/tess/tesseract.min.js": 66695,
+  "lib/tess/eng.traineddata.gz": 2952873,
+  "lib/tess/tesseract-core-simd-lstm.wasm.js": 3938657,
+  "lib/tess/worker.min.js": 123724
+ }
+}

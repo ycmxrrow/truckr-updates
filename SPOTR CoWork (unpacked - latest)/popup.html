@@ -1,0 +1,65 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>SPOTR</title>
+<style>
+  body{margin:0;width:560px;font:13px Segoe UI,system-ui,Arial,sans-serif;color:#1b2333;background:#fff}
+  header{background:#1d2026;border-bottom:3px solid #ff5e14;color:#fff;padding:10px 14px;display:flex;align-items:center;justify-content:space-between}
+  header b{font-size:15px;letter-spacing:.3px}
+  header a{color:#fff;font-size:12px;cursor:pointer;text-decoration:underline}
+  section{padding:10px 14px;border-bottom:1px solid #e6e9f0}
+  h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:#4a5568}
+  textarea,input{width:100%;box-sizing:border-box;font:13px Segoe UI,Arial;border:1px solid #c3cbd9;border-radius:5px;padding:6px}
+  textarea{height:90px}
+  .row{display:flex;gap:8px;margin-top:6px}
+  button{cursor:pointer;border-radius:6px;border:1px solid #ff5e14;background:#ff5e14;color:#fff;font-weight:600;font-size:12px;padding:6px 12px}
+  button.ghost{background:#fff;color:#c2410c}
+  .muted{color:#6b7280;font-size:12px}
+  .hist div{padding:4px 0;border-bottom:1px dashed #e6e9f0;font-size:12px}
+  #pageTools{display:none}
+  header > span{display:flex;align-items:center;gap:8px}
+  button.gear{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;padding:4px 6px;line-height:0;border-radius:6px}
+  button.gear:hover{border-color:#ff5e14;color:#ff5e14}
+  #selSec:empty, #selMsg:empty{display:none}
+
+  /* ---- Obsidian (CLOSR look) with Fide orange ---- */
+  :root{--ob-bg:#1f1f1e;--ob-panel:#2a2927;--ob-raise:#33322f;--ob-line:#3b3a37;--ob-fg:#f3f1ec;--ob-muted:#a9a69e;--fide:#ff5e14;--fide-hi:#ff8a4c;--fide-soft:rgba(255,94,20,.14);--ok:#4ac26b;--bad:#ff6b6b;color-scheme:dark}
+  body{background:var(--ob-bg)!important;color:var(--ob-fg)!important}
+  header{background:#171716!important;border-bottom:2px solid var(--fide)!important;color:var(--ob-fg)!important}
+  header a{color:var(--ob-fg)}
+  section{border-bottom-color:var(--ob-line)!important}
+  .card{background:var(--ob-panel)!important;border-color:var(--ob-line)!important;border-radius:10px}
+  h2,h4,label.inline{color:var(--ob-fg)!important}
+  h4,label,th,.muted{color:var(--ob-muted)!important}
+  input,select,textarea{background:var(--ob-bg)!important;color:var(--ob-fg)!important;border:1px solid var(--ob-line)!important;border-radius:8px!important}
+  input:focus,select:focus,textarea:focus{outline:none;border-color:var(--fide)!important}
+  th,td{border-bottom-color:var(--ob-line)!important}
+  button{background:var(--fide);border-color:var(--fide);color:#fff;border-radius:8px}
+  button:hover{background:var(--fide-hi);border-color:var(--fide-hi)}
+  button.ghost{background:transparent!important;color:var(--fide-hi)!important;border-color:var(--fide)!important}
+  button.del{background:transparent!important;color:var(--bad)!important;border-color:var(--bad)!important}
+  button.gear{border-color:var(--ob-line)!important}
+  .hist div,.recent div{border-bottom-color:var(--ob-line)!important}
+  .bar{background:var(--ob-panel)!important;border-top-color:var(--ob-line)!important}
+  #saved{color:var(--ok)!important}
+  #updMsg{background:var(--fide-soft)!important;border-bottom-color:var(--ob-line)!important;color:var(--ob-fg)}
+  [style*="background:#fff"],[style*="background: #fff"],[style*="background:#f7"],[style*="background:#fff4"],[style*="background:#fdf"],[style*="background:#eaf"]{background:var(--ob-panel)!important;color:var(--ob-fg)!important;border-color:var(--ob-line)!important}
+  ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--ob-line);border-radius:6px}::-webkit-scrollbar-track{background:transparent}
+</style></head>
+<body>
+<header><b style="font-size:17px;letter-spacing:1px">SPOT<span style="color:#ff5e14">R</span> <span style="font-weight:400;font-size:11px;opacity:.7;letter-spacing:0">CoWork</span> <span id="ver" style="font-weight:400;font-size:11px;opacity:.85"></span></b>
+  <span><button id="upd" style="background:#ff5e14;color:#fff;border-color:#ff5e14;padding:3px 9px">Check for updates</button><button id="opts" class="gear" title="Settings &amp; customers" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94a7.14 7.14 0 0 0 .05-.94 7.14 7.14 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.5.42l-.36 2.54c-.58.24-1.12.55-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.7 8.48a.5.5 0 0 0 .12.64l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.61.22l2.39-.96c.5.39 1.04.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.8c.25 0 .46-.18.5-.42l.36-2.54c.58-.24 1.12-.55 1.62-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z"/></svg></button></span></header>
+<div id="updMsg" style="display:none;padding:8px 14px;background:#fff4ec;border-bottom:1px solid #ffd9c2;font-size:12px"></div>
+<section id="pageTools">
+  <h4 id="pageTitle">This page</h4>
+  <div class="muted">Open the post form (DAT: My Shipments → New Shipment → Post a Shipment), then:</div>
+  <div class="row"><button id="setPage">Set this page as the post page</button><button class="ghost" id="teach">Teach fields</button></div>
+  <div class="muted" id="pageMsg"></div>
+</section>
+<section id="selSec">
+    <div class="muted" id="selMsg">Reading the open email…</div>
+  <div id="selBar"></div>
+</section>
+<script src="lib/edition.js"></script>
+<script src="lib/core.js"></script>
+<script src="lib/ui.js"></script>
+<script src="popup.js"></script>
+</body></html>
