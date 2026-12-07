@@ -1,0 +1,126 @@
+{
+  "manifest_version": 3,
+  "name": "SPOTR CoWork",
+  "version": "1.43.5",
+  "description": "SPOTR CoWork: one-click spot posting and quoting from email to DAT One and Truckstop. Learns your customers as you work.",
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting",
+    "offscreen",
+    "declarativeNetRequest",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.live.com/*",
+    "https://outlook.cloud.microsoft/*",
+    "https://mail.google.com/*",
+    "https://*.dat.com/*",
+    "https://*.truckstop.com/*",
+    "https://nominatim.openstreetmap.org/*",
+    "https://router.project-osrm.org/*",
+    "https://attachments.office.net/*",
+    "https://*.office.net/*",
+    "https://*.office365.com/*",
+    "https://tms.hatfieldandassociates.com/*",
+    "https://quadblu.qg.com/*",
+    "https://raw.githubusercontent.com/*",
+    "https://api.github.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://outlook.office.com/*",
+        "https://outlook.office365.com/*",
+        "https://outlook.live.com/*",
+        "https://outlook.cloud.microsoft/*",
+        "https://mail.google.com/*"
+      ],
+      "js": [
+        "lib/edition.js",
+        "lib/zips.js",
+        "lib/core.js",
+        "lib/ui.js",
+        "content/email.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://one.dat.com/*"
+      ],
+      "js": [
+        "content/dat-main.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://one.dat.com/*",
+        "https://main.truckstop.com/*",
+        "https://app.truckstop.com/*"
+      ],
+      "js": [
+        "lib/edition.js",
+        "lib/core.js",
+        "content/poster.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
+    },
+    {
+      "matches": [
+        "https://tms.hatfieldandassociates.com/*"
+      ],
+      "js": [
+        "lib/edition.js",
+        "lib/core.js",
+        "content/hatfield.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://quadblu.qg.com/*"
+      ],
+      "js": [
+        "content/quadblu.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "SPOTR CoWork",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "options_page": "options.html",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "commands": {
+    "spot-post-selected": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "SPOTR CoWork: Spot Post the open email"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}
