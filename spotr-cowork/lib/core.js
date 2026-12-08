@@ -536,6 +536,8 @@ var SP = (function () {
   }
   // Short one-line requests (RFP Lumber): "Troutdale Oregon too Oroville CA 12,000 LBS ready", "Orovillle too Campbell plus sf 9900 lbs"
   const STATE_NAMES = { alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY' };
+  // ", Utah" / ", New Mexico" (after a comma, or a city followed by the state then a dash, ZIP, "DELIVERY" or the end of the line)
+  const STATE_LONG_RE = new RegExp('(,\\s*)(' + Object.keys(STATE_NAMES).sort((a, b) => b.length - a.length).map(n => n.replace(/ /g, '\\s+')).join('|') + ')(?=\\s*(?:\\d{5}|[-–—]|\\s{2,}|\\t|$|\\.|,|\\)|\\s+(?:to\\b|too\\b|->|→|deliver|del\\b|pick|pu\\b|by\\b|on\\b|asap|ready|\\d)))()', 'gim');
   const editDist = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
   // cities in a state, from the ZIP list: exact name, else the closest spelling (1-2 letters off, same first letter)
   let cityIdx = null;
@@ -1272,11 +1274,13 @@ var SP = (function () {
   function parseEmail(text, sender, store, now) {
     const S = store.settings;
     const base = now ? new Date(now) : new Date();
-    const clean = (text || '').replace(/\u00a0/g, ' ').replace(/\r/g, '')
+    let clean = (text || '').replace(/\u00a0/g, ' ').replace(/\r/g, '')
       .replace(/[ ]*\n((?:\t\n)+)[ ]*/g, (m, t) => '\t'.repeat(t.length / 2)) // Outlook shows a table's cells one per line ("1177020\n\t\nQ3835262\n\t\n…", empty cells = "\n\t\n\t\n"): one row per line again
       .replace(/(\d{1,3}),\s+(\d{3})(?=\s*(?:lbs?|#|pounds)\b)/gi, '$1,$2') // "47, 953lbs" -> 47,953
       .replace(/(\b\d{5}(?:-\d{4})?)\s*(?:\s7|\/)\s+(?=[A-Z][A-Za-z .'-]+,\s*[A-Z]{2}\b)/g, '$1 & ') // "Detroit, MI 48234 7 Masury, OH" ("7" = a mistyped &) -> 2 pickups
       .replace(/^[^\n]*\b(?:originated from outside (?:of )?(?:the|your|our) organi[sz]ation|external (?:email|sender)\b[^\n]*(?:caution|links|attachments)|caution:\s*external)[^\n]*$/gim, ''); // Outlook's "CAUTION: This email originated from outside…" banner is not part of the load
+    // a state written out ("SALT LAKE CITY, UTAH", "Dallas, Texas 75201", "Erie Pennsylvania -"): read it as its 2-letter code so no lane is missed
+    clean = clean.replace(STATE_LONG_RE, (m, sep, name, tail) => sep + STATE_NAMES[name.toLowerCase().replace(/\s+/g, ' ')] + tail);
     const lines = clean.split('\n').map(l => l.replace(/\s+$/, ''));
     // lines that belong to an email WE sent (quoted further down a customer's reply): "From: Collin Morrow <collin@fidefreight.com>" … up to the next "From:"
     const ourRanges = []; {
