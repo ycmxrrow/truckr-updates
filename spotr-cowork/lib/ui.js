@@ -59,6 +59,7 @@ var SPUI = (function () {
   .lane .mi{font-weight:400;color:#6b7280}
   .need input.fac{font:12px Segoe UI,Arial;border:1px solid #f3a77c;border-radius:4px;padding:2px 5px;margin-left:4px}
   .need button{padding:2px 8px}
+  select.eqchg{font:11px Segoe UI,Arial;border:1px solid #f3a77c;border-radius:4px;padding:0 2px;margin-left:2px;width:30px;cursor:pointer;background:transparent;color:inherit}
   .need select.eqpick{font:12px Segoe UI,Arial;border:1px solid #f3a77c;border-radius:4px;padding:1px 4px;margin-left:4px;max-width:150px}
   .lane .lbl{font-size:10px;font-weight:700;color:#c2410c;background:#ffe8dc;border-radius:4px;padding:1px 5px;letter-spacing:.3px}
   .qp{width:100%}
@@ -140,6 +141,7 @@ var SPUI = (function () {
   .row:has(> .qp:not([hidden]):not(:empty))>.lane{color:var(--fide-hi)}
   .row .qp{cursor:default}
   .lane .lbl{background:var(--fide-soft);color:var(--fide-hi)}
+  select.eqchg{background:var(--ob-panel);color:var(--ob-fg);border-color:var(--fide)}
   .need select.eqpick{background:var(--ob-panel);color:var(--ob-fg);border-color:var(--fide)}
   .need input.fac,.qin{background:var(--ob-panel);color:var(--ob-fg);border-color:var(--fide)}
   .qbox{background:var(--ob-panel);border-color:var(--ob-line)}
@@ -174,7 +176,7 @@ var SPUI = (function () {
   function summary(store, L) {
     const eq = SP.eqName(store.settings, L.equipment);
     return [
-      eq ? `<b>${esc(eq)}</b>${L.length ? ' ' + esc(L.length) + "'" : ''}` : `<span class="need">Trailer? <select class="eqpick" data-eqpick="${esc(L.key || '')}" title="Pick the trailer: SPOTR remembers it for this customer"><option value="">pick…</option>${(store.settings.equipment || []).map(e => `<option value="${esc(e.key)}">${esc(e.name)}</option>`).join('')}</select></span>`,
+      eq ? `<b>${esc(eq)}</b>${L.length ? ' ' + esc(L.length) + "'" : ''} <select class="eqpick eqchg" data-eqpick="${esc(L.key || '')}" title="Change the trailer: SPOTR remembers it for this customer" aria-label="Change trailer"><option value="">▾</option>${(store.settings.equipment || []).map(e => `<option value="${esc(e.key)}" ${e.key === L.equipment ? 'disabled' : ''}>${esc(e.name)}</option>`).join('')}</select>` : `<span class="need">Trailer? <select class="eqpick" data-eqpick="${esc(L.key || '')}" title="Pick the trailer: SPOTR remembers it for this customer"><option value="">pick…</option>${(store.settings.equipment || []).map(e => `<option value="${esc(e.key)}">${esc(e.name)}</option>`).join('')}</select></span>`,
       L.weight ? esc(kLbs(L.weight)) : '',
       L.rate ? `<b>${esc(F.money(L.rate))}</b>` : '',
       !L.rate && L.targetRate ? `<span class="tgt" title="The customer's target: just for you, not posted on the boards">target ${esc(F.money(L.targetRate))} · no rate posted</span>` : ''
@@ -331,8 +333,16 @@ var SPUI = (function () {
         ev.stopPropagation(); const key = sel.value; if (!key) return;
         const eqDef = (store.settings.equipment || []).find(e => e.key === key) || {};
         const L0 = loads.find(x => (x.key || '') === sel.dataset.eqpick) || loads.find(x => !x.equipment);
+        const was = L0 ? L0.equipment : '';
+        const oldDef = (store.settings.equipment || []).find(e => e.key === was) || {};
         await SP.saveCustomerEquipment((L0 && L0.sender) || sender, key, eqDef.length);
-        loads.forEach(x => { if (!x.equipment) { x.equipment = key; x.eqSource = 'customer (you picked)'; if (!x.length || x.length === '') x.length = eqDef.length || x.length; } });
+        loads.forEach(x => { if (x === L0 || !x.equipment || (was && x.equipment === was)) {
+          const keepLen = x.length && x.lengthFromEmail; // a length the email gave stays; a trailer's default length follows the trailer
+          x.equipment = key; x.eqSource = 'customer (you picked)';
+          if (!keepLen && (!x.length || Number(x.length) === Number(oldDef.length))) x.length = eqDef.length || x.length;
+          x.alsoEquipment = (x.alsoEquipment || []).filter(e => e !== key);
+        } });
+        if (host._quotes) host._quotes = {}; // re-quote with the new trailer
         mount(host, ctx);
       });
     });

@@ -2185,6 +2185,7 @@ var SP = (function () {
     const p = st.profiles[pk] || (st.profiles[pk] = { email: pk, name: (sender && sender.name) || '', company: '', lockEquipment: false, posts: 0 });
     p.equipment = key; if (length) p.length = Number(length) || p.length;
     p.userSet = Object.assign({}, p.userSet, { equipment: true });
+    p.fixes = (p.fixes || []).filter(r => r.field !== 'equipment'); // an older trailer correction (e.g. a reefer picked by mistake) doesn't come back
     await save({ profiles: st.profiles });
   }
   async function saveFacility(sender, name, loc) {
