@@ -135,7 +135,7 @@ const BOARDS = (() => {
     const sq = v => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const code = sq(String((eq && eq.ts) || 'F').split(' - ')[0]), names = [eq && eq.name, eq && String(eq.ts || '').split(' - ').slice(1).join(' - '), ...((eq && eq.kw) || [])].map(sq).filter(Boolean);
     const nm = x => [x.definition, x.description, x.name].map(sq).filter(Boolean);
-    return list.find(x => sq(x.code) === code) || list.find(x => nm(x).some(n => names.includes(n) || names.includes(n.replace(new RegExp('^' + sq(x.code)), '')))) || null;
+    return list.find(x => sq(x.code) === code) || list.find(x => nm(x).some(n => names.includes(n) || names.includes(n.replace(new RegExp('^' + sq(x.code)), '')))) || (eq && eq.key === 'tanker' ? list.find(x => nm(x).some(n => /tank/.test(n))) : null) || null; // Truckstop may only list "Tanker Steel" / "Tanker Aluminum"
   }
   const CA_PROV = ['AB', 'BC', 'MB', 'NB', 'NL', 'NS', 'NT', 'NU', 'ON', 'PE', 'QC', 'SK', 'YT']; // Canadian provinces (Vallen ships USA -> Canada)
   async function tsStop(loc, tok, type, seq, date, early, late) {

@@ -59,6 +59,7 @@ var SPUI = (function () {
   .lane .mi{font-weight:400;color:#6b7280}
   .need input.fac{font:12px Segoe UI,Arial;border:1px solid #f3a77c;border-radius:4px;padding:2px 5px;margin-left:4px}
   .need button{padding:2px 8px}
+  .need select.eqpick{font:12px Segoe UI,Arial;border:1px solid #f3a77c;border-radius:4px;padding:1px 4px;margin-left:4px;max-width:150px}
   .lane .lbl{font-size:10px;font-weight:700;color:#c2410c;background:#ffe8dc;border-radius:4px;padding:1px 5px;letter-spacing:.3px}
   .qp{width:100%}
   .rv .tabs{display:flex;gap:4px;margin-bottom:6px;flex-wrap:wrap}
@@ -139,6 +140,7 @@ var SPUI = (function () {
   .row:has(> .qp:not([hidden]):not(:empty))>.lane{color:var(--fide-hi)}
   .row .qp{cursor:default}
   .lane .lbl{background:var(--fide-soft);color:var(--fide-hi)}
+  .need select.eqpick{background:var(--ob-panel);color:var(--ob-fg);border-color:var(--fide)}
   .need input.fac,.qin{background:var(--ob-panel);color:var(--ob-fg);border-color:var(--fide)}
   .qbox{background:var(--ob-panel);border-color:var(--ob-line)}
   .qbox .src b,.qrow label,.rv td.tot{color:var(--ob-fg)}
@@ -172,7 +174,7 @@ var SPUI = (function () {
   function summary(store, L) {
     const eq = SP.eqName(store.settings, L.equipment);
     return [
-      eq ? `<b>${esc(eq)}</b>${L.length ? ' ' + esc(L.length) + "'" : ''}` : '<span class="need">Trailer?</span>',
+      eq ? `<b>${esc(eq)}</b>${L.length ? ' ' + esc(L.length) + "'" : ''}` : `<span class="need">Trailer? <select class="eqpick" data-eqpick="${esc(L.key || '')}" title="Pick the trailer: SPOTR remembers it for this customer"><option value="">pick…</option>${(store.settings.equipment || []).map(e => `<option value="${esc(e.key)}">${esc(e.name)}</option>`).join('')}</select></span>`,
       L.weight ? esc(kLbs(L.weight)) : '',
       L.rate ? `<b>${esc(F.money(L.rate))}</b>` : '',
       !L.rate && L.targetRate ? `<span class="tgt" title="The customer's target: just for you, not posted on the boards">target ${esc(F.money(L.targetRate))} · no rate posted</span>` : ''
@@ -321,6 +323,18 @@ var SPUI = (function () {
       b.addEventListener('click', ev => { ev.stopPropagation(); go(); });
       inp.addEventListener('click', ev => ev.stopPropagation());
       inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') go(); });
+    });
+    // "Trailer?": pick it once and it's saved for this customer (every later email from them uses it, quotes and posts)
+    root.querySelectorAll('[data-eqpick]').forEach(sel => {
+      sel.addEventListener('click', ev => ev.stopPropagation());
+      sel.addEventListener('change', async ev => {
+        ev.stopPropagation(); const key = sel.value; if (!key) return;
+        const eqDef = (store.settings.equipment || []).find(e => e.key === key) || {};
+        const L0 = loads.find(x => (x.key || '') === sel.dataset.eqpick) || loads.find(x => !x.equipment);
+        await SP.saveCustomerEquipment((L0 && L0.sender) || sender, key, eqDef.length);
+        loads.forEach(x => { if (!x.equipment) { x.equipment = key; x.eqSource = 'customer (you picked)'; if (!x.length || x.length === '') x.length = eqDef.length || x.length; } });
+        mount(host, ctx);
+      });
     });
     // a city the email gave without its state ("pickup in Peotone"): look the state up
     open.forEach(({ L }) => ['origin', 'dest'].forEach(k => {

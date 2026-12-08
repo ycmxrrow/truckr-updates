@@ -18,6 +18,7 @@ var SP = (function () {
     { key: 'van',       name: 'Dry Van',     kw: ['dry van', 'van', 'vans', '53 van', '53\' van'], dat: 'Van - V', ts: 'V - Van', length: 53 },
     { key: 'hotshot',   name: 'Hotshot',     kw: ['hotshot', 'hot shot'], dat: 'Hotshot - HS', ts: 'HS - Hot Shot', length: 40 },
     { key: 'poweronly', name: 'Power Only',  kw: ['power only'], dat: 'Power Only - PO', ts: 'PO - Power Only', length: 53 },
+    { key: 'tanker',    name: 'Tanker',      kw: ['tanker', 'tankers', 'tank trailer', 'tank truck', 'tanker endorsement', 'food grade tanker'], dat: 'Tanker Aluminum - TA', ts: 'TNK - Tanker', length: 42 },
     { key: 'boxtruck',  name: 'Box Truck',   kw: ['box truck', 'straight truck'], dat: 'Straight Box Truck - SB', ts: 'SB - Straight Box Truck', length: 26 }
   ];
 
@@ -168,6 +169,11 @@ var SP = (function () {
     '@aamstrand.com': { // Jessica Amador (AAM Strand, Manteno IL): "Looking to book a full truck load from Manteno IL to Kenosha Wi … COMMODITY: ROPE, NEW"
       email: '@aamstrand.com', name: 'AAM Strand', company: 'AAM Strand', postQuotes: true, contacts: ['Jessica Amador'],
       equipment: 'van', lockEquipment: false, length: 53, defaultDatCommodity: 'Rope', posts: 0, seeded: true, seedVer: 1 // a full truckload, 53' dry van unless she says otherwise
+    },
+    '@zschimmer-schwarz.com': { // Khalia Batson (Zschimmer & Schwarz, Milledgeville GA): kosher tanker loads ("COCONUT FATTY ACID (C101) - KOSHER", 45,000 lbs, 110-120°F)
+      email: '@zschimmer-schwarz.com', name: 'Zschimmer & Schwarz', company: 'Zschimmer & Schwarz', postQuotes: true, contacts: ['Khalia Batson'],
+      equipment: 'tanker', lockEquipment: false, length: 42, defaultWeight: 45000, tsCommodity: 'Chemicals', force: ['equipment', 'tsCommodity'],
+      posts: 0, seeded: true, seedVer: 1
     },
     '@rfplumber.com': { // Matt Ensworth / Kevin Dolan: "Troutdale Oregon too Oroville CA 12,000 LBS ready", "Orovillle too Campbell plus sf 9900 lbs"
       email: '@rfplumber.com', name: 'RFP Lumber', company: 'RFP Lumber Co', postQuotes: true, terse: true, alwaysQuote: true,
@@ -632,13 +638,15 @@ var SP = (function () {
   }
   function findTerseLane(lines, subj, profile) {
     const srcs = lines.slice(0, 8).map(l => l.trim()).filter(Boolean).concat(subj ? [subj] : []);
-    for (const src of srcs) {
+    for (const src0 of srcs) {
+      // "6400 lbs Oroville to New Freedom Pa.": the weight can come first, and the line can end with a period
+      const src = src0.replace(/^\d[\d,.]*\s*(?:k\b|lbs?\.?|#|pounds)\s*(?:of\s+\w+\s+)?(?:from\s+)?/i, '').replace(/[.!]+$/, '');
       const m = src.match(/^(?:re:\s*|fw:\s*)?(.{2,40}?)\s+(?:to|too|->|→|–|-)\s+(.{2,80})$/i); if (!m) continue;
       const rest = m[2].replace(/\s+(?:\d[\d,]*\s*(?:lbs?|#|pounds)|tarp\w*|\d+\s*(?:'|’|ft)|ready|rate|asap|partial|today|tomorrow|\d{1,2}\/\d{1,2}).*$/i, '');
       const parts = rest.split(/\s+(?:plus|&|and|then)\s+/i);
       const o = terseLoc(m[1], profile), drops = parts.map(x => terseLoc(x, profile));
       if (o && drops.length && drops.every(Boolean)) {
-        const lane = { line: Math.max(0, lines.findIndex(l => l.trim() === src)), origin: o, dest: drops[drops.length - 1], laneText: '', quoteStyle: true, terse: true, src };
+        const lane = { line: Math.max(0, lines.findIndex(l => l.trim() === src0)), origin: o, dest: drops[drops.length - 1], laneText: '', quoteStyle: true, terse: true, src: src0 };
         if (drops.length > 1) lane.stops = { picks: [o], drops };
         return [lane];
       }
@@ -1052,6 +1060,8 @@ var SP = (function () {
     if (y < 100) y += 2000;
     const d = new Date(y, Number(m[1]) - 1, Number(m[2]));
     if (!m[3] && d < new Date(base.getFullYear(), base.getMonth(), base.getDate() - 30)) d.setFullYear(y + 1);
+    // "12/7/25" typed in December 2026: last year's number by habit. A date about a year back (within a month of today's date) means this year
+    if (m[3] && y === base.getFullYear() - 1) { const t = new Date(d); t.setFullYear(base.getFullYear()); if (Math.abs(t - base) < 45 * 864e5) return t; }
     return isNaN(d) ? null : d;
   }
 
@@ -1531,6 +1541,7 @@ var SP = (function () {
         equipment = profile.equipment; eqSource = 'customer (locked)';
         if (explicitEq && explicitEq !== equipment) warnings.push(`Email mentions ${eqName(S, explicitEq)} but ${profile.name || 'customer'} is locked to ${eqName(S, equipment)}`);
       } else if (explicitEq) { equipment = explicitEq; eqSource = 'email'; }
+      else if (profile && profile.equipment && profile.userSet && profile.userSet.equipment) { equipment = profile.equipment; eqSource = 'customer (you picked)'; } // a trailer you chose for this customer beats keyword guesses
       else if (!(profile && profile.noLearnEq) && learnedGuess(store, toks, 'equipment')) { equipment = learnedGuess(store, toks, 'equipment'); eqSource = 'learned'; } // Vallen: always its own trailer unless the bid names one
       else if (profile && profile.equipment) { equipment = profile.equipment; eqSource = 'customer'; }
       // no trailer named, but it needs tarps / chains / coil racks: that's open deck (flatbed; the Hotshot rule below picks Hotshot when it's under 12k lbs and 40')
@@ -1568,7 +1579,11 @@ var SP = (function () {
 
       // ---- dates
       // "TODAY 11AM- 2pm (LATEST)" / "FORT WORTH,TX – SALT LAKE CITY, UTAH   DELIVERY 12/4 8AM": the date after DELIVERY is the delivery, the day + hours on top are the pickup
-      const delAppt = topPart.match(/\b(?:delivery|deliver(?:ing|s)?|del|drop(?:\s*off)?)\b\s*:?\s*(?:on\s+)?(?:(?:mon|tue|wed|thu|fri|sat|sun)\w*\.?,?\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s*(?:@|at|by|appt\.?|-)?\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?)?/i);
+      let delAppt = topPart.match(/\b(?:delivery|deliver(?:ing|s)?|del|drop(?:\s*off)?)\b\s*(?:date\s*)?:?\s*(?:on\s+)?(?:(?:mon|tue|wed|thu|fri|sat|sun)\w*\.?,?\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s*(?:@|at|by|appt\.?|-)?\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?)?/i);
+      if (delAppt && !delAppt[2]) { // "Delivery Date: 12/9/25" with "Delivery Time: 10:00 AM" on its own line
+        const dt = topPart.match(/\b(?:delivery|del|drop)\s*(?:time|appt|appointment)\s*:?\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?/i);
+        if (dt) { delAppt = Object.assign([], delAppt); delAppt[2] = dt[1]; delAppt[3] = dt[2]; delAppt[4] = dt[3]; delAppt[0] = delAppt[0] + ' ' + dt[0]; }
+      }
       const puWinM = topPart.match(/^\s*\**\s*(?:(?:p\/?u|pick\s*-?\s*up|ready|load(?:ing)?)\s*:?\s*)?(today|tomorrow|tonight|(?:mon|tue|wed|thu|fri|sat|sun)\w*\.?,?\s*\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\s*,?\s*(?:@|at|from|between)?\s*(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\.?\s*(?:-|–|—|to|and)\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?/im);
       if (delAppt && !lane.table && !lane.fixed) {
         const dd = parseDate(delAppt[1], base);
@@ -1713,9 +1728,24 @@ var SP = (function () {
         if (delAppt && delAppt[2] && !lane.table && !lane.fixed && !/\b(?:by|before|nlt)\b/i.test(delAppt[0])) { // "by 2pm" keeps its window (handled above)
           const t = h24(delAppt[2], delAppt[3], delAppt[4]);
           load.ts = Object.assign({}, load.ts, { dropStart: t, dropEnd: t }); load.dat = Object.assign({}, load.dat, { dropHours: `${t}-${t}` });
-          const tag = `DEL ${delAppt[1]} ${Number(delAppt[2])}${delAppt[3] ? ':' + delAppt[3] : ''}${delAppt[4].toUpperCase()}M`;
+          const tag = `DEL ${delAppt[1].replace(/\/\d{2,4}$/, '')} ${Number(delAppt[2])}${delAppt[3] ? ':' + delAppt[3] : ''}${delAppt[4].toUpperCase()}M`;
           if (!/\bDEL\b/.test(load.note || '')) load.note = load.special = [tag, load.note].filter(Boolean).join(' - ');
         }
+      }
+      { // "Product: COCONUT FATTY ACID (C101) - KOSHER" is the commodity; "HazMat?: No" / "Kosher?: YES" form lines aren't carrier notes
+        const pr = topPart.match(/^\s*(?:product|commodity|material)\s*:\s*([^\n]{3,60})$/im);
+        if (pr && (!load.datCommodity || load.datCommodity === (profile && profile.tsCommodity) || load.datCommodity === (profile && profile.defaultDatCommodity))) {
+          const c = pr[1].replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+          if (c) load.datCommodity = titleCase(c.toLowerCase());
+        }
+        const junk = x => /^\s*(?:haz\s*mat|hazardous|kosher)\s*\??\s*:\s*(?:no|n|none)?\s*$/i.test(x) || /^\s*haz\s*mat\s*\??\s*:\s*no\b/i.test(x);
+        const clean = t => String(t || '').split(/\s+-\s+|\s*·\s*|\n/).filter(x => x && !junk(x)).join(' - ');
+        if (/haz\s*mat\s*\??\s*:\s*no/i.test(load.note || '')) { load.note = load.special = clean(load.note); if (load.dat) load.dat = Object.assign({}, load.dat, { comments: String(load.dat.comments || '').split('\n').filter(x => !junk(x)).join('\n') }); }
+      }
+      if (load.equipment === 'tanker' && !ED.cowork) { // every tanker post (Collin, 12/8): the heat + kosher requirement goes out with it
+        const TANK = 'Temperature required to be atleast 110-120°F for unloading with INTRANSIT HEAT. THIS IS A KOSHER LOAD AND MUST BE A KOSHER CERTIFIED TRUCK';
+        if (!/KOSHER CERTIFIED TRUCK/i.test(load.note || '')) load.note = load.special = [TANK, load.note].filter(Boolean).join(' - ');
+        if (load.dat && !/KOSHER CERTIFIED TRUCK/i.test(load.dat.comments || '')) load.dat = Object.assign({}, load.dat, { comments: [TANK, load.dat.comments].filter(Boolean).join('\n') });
       }
       if (lane.picTable) { load.options = [...new Set(lane.fixed.options || [])]; load.datCommodity = (profile && profile.defaultDatCommodity) || ''; if (!load.label && profile && profile.name) load.label = profile.name; }
       if (profile && profile.noPostRate && load.rate != null) { load.rate = null; load.noPostRate = true; } // Quad: post without a rate (the target is only for you)
@@ -1811,6 +1841,7 @@ var SP = (function () {
           s0.siteResetV = 1;
         }
         if (!((raw.settings || {}).reviewV >= 1)) { s0.reviewUnknownSenders = false; s0.reviewV = 1; } // Spot Post is one click for every sender (the review panel only opens when a load is missing its trailer, weight or length)
+        EQUIPMENT.forEach(e => { if (Array.isArray(s0.equipment) && !s0.equipment.some(x => x.key === e.key)) s0.equipment.push(Object.assign({}, e)); }); // trailers added in a new version (Tanker) show up for everyone
         if (!s0.myDomain && s0.me && /@/.test(s0.me.email || '')) s0.myDomain = s0.me.email.split('@')[1].toLowerCase(); // your own emails = your email's domain
         if (!ED.cowork && !((raw.settings || {}).postAsV >= 2)) { s0.tsPostAsUserId = 'cf957c99-a269-71d0-8141-ac051acdf3d7'; s0.postAsV = 2; } // Truckstop posts go out as Collin Morrow now (not Christopher Taber)
         return s0;
@@ -2146,6 +2177,16 @@ var SP = (function () {
     const list = p.contacts || []; if (list.some(c => c.toLowerCase() === nm.toLowerCase() || c.toLowerCase() === clean.toLowerCase())) return;
     p.contacts = [...list, nm].slice(-20); await save({ profiles: st.profiles });
   }
+  // you picked the trailer for a customer SPOTR didn't know one for: it's theirs from now on (the first pick sets it; changing it later in Settings or before a post updates it)
+  async function saveCustomerEquipment(sender, key, length) {
+    const st = await getAll();
+    const { profile } = findProfile(st, sender);
+    const pk = (profile && profile.email) || senderKey(sender); if (!pk || !key) return;
+    const p = st.profiles[pk] || (st.profiles[pk] = { email: pk, name: (sender && sender.name) || '', company: '', lockEquipment: false, posts: 0 });
+    p.equipment = key; if (length) p.length = Number(length) || p.length;
+    p.userSet = Object.assign({}, p.userSet, { equipment: true });
+    await save({ profiles: st.profiles });
+  }
   async function saveFacility(sender, name, loc) {
     const st = await getAll();
     const { profile } = findProfile(st, sender);
@@ -2163,7 +2204,7 @@ var SP = (function () {
 
   return {
     EQUIPMENT, OPTIONS, DEFAULT_SETTINGS, SEED_PROFILES, EDITION: ED,
-    parseEmail, sprinterEmail, noteMiss, addContact, saveFacility, parseCityState, loadFp, findPost, postLocs, carrierScore, ignoreSender, computeQuote, saveQuote, quoteText, quoteListText, firstName, coverageNote, rememberCoveredRefs, reopenCovered, rememberQuadBook, plainCity, placeVariants, STATE_NAMES, senderFromText, learn, rememberCovered, teachStatus, getAll, save, addHistory, findProfile, eqName, vanNoTs,
+    parseEmail, sprinterEmail, noteMiss, addContact, saveFacility, saveCustomerEquipment, parseCityState, loadFp, findPost, postLocs, carrierScore, ignoreSender, computeQuote, saveQuote, quoteText, quoteListText, firstName, coverageNote, rememberCoveredRefs, reopenCovered, rememberQuadBook, plainCity, placeVariants, STATE_NAMES, senderFromText, learn, rememberCovered, teachStatus, getAll, save, addHistory, findProfile, eqName, vanNoTs,
     fmt: { mdyyyy, mdyy, to12h, money, lbs, ascii, isoDate, fromIso, esc },
     _t: { findLanes, parseBlock, tokens, detectEquipment, stopsText }
   };
