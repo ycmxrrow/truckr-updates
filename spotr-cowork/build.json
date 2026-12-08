@@ -1,5 +1,5 @@
 {
- "version": "1.44.1",
+ "version": "1.44.2",
  "files": {
   "offscreen.html": 235,
   "popup.html": 5843,
@@ -19,7 +19,7 @@
   "lib/edition.js": 251,
   "lib/core.js": 205504,
   "lib/citygeo.js": 770731,
-  "lib/ui.js": 59228,
+  "lib/ui.js": 59540,
   "lib/zips.js": 618547,
   "lib/tess/tesseract.min.js": 66695,
   "lib/tess/eng.traineddata.gz": 2952873,
