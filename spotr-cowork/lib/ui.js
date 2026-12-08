@@ -471,6 +471,7 @@ var SPUI = (function () {
   function useRV(p, L) { return (p && p.quoteMode === 'rateview') || ['van', 'reefer'].includes(L.equipment); }
   async function runRateView(root, store, prof, L, i, host, ctx) {
     prof = prof || {};
+    SP.rememberEquipment(L).catch(() => {});
     const qp = root.querySelector(`[data-qp="${i}"]`);
     if (!qp) return;
     qp.innerHTML = `<div class="qbox"><span class="qwait">Getting rates…</span></div>`;
@@ -551,6 +552,7 @@ var SPUI = (function () {
 
   // ---------- Quick quote panel ----------
   async function runQuote(root, store, L, i, ctx) {
+    SP.rememberEquipment(L).catch(() => {});
     const qp = root.querySelector(`[data-qp="${i}"]`);
     const QS = store.settings.quote;
     const flatQ = L.equipment === 'flatbed' || (L.equipment === 'hotshot' && L.miles && L.miles < (QS.hotshotMinMiles || 250));

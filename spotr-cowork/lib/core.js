@@ -1540,12 +1540,12 @@ var SP = (function () {
       if (reply && lane.line > qIdx && (!reply.refs.length || reply.refs.includes(refM[1]))) { status = 'covered'; statusWhy = `reply says "${reply.words}"`; }
       // ---- equipment: locked customer > explicit in email > learned keywords > customer default
       const explicitEq = detectEquipment(lane.fixed && lane.fixed.detect ? lane.fixed.detect : block, S.equipment) || (/\b(?:48\s*\/\s*53|53)\s*(?:'|’|ft\.?|foot|feet)\s*(?:dry\s*)?(?:trailer|van)\b|\bdry\s*van\b/i.test(lane.fixed && lane.fixed.detect ? lane.fixed.detect : block) ? 'van' : null) || emailEquip;
+      const explicitEq2 = explicitEq || (!lane.fixed && !lane.table ? detectEquipment(lines[lane.line] || '', S.equipment) : null); // "can you quote a reefer Lockbourne, OH to Maroa, IL": the trailer on the lane's own line
       let equipment = null, eqSource = '';
       if (profile && profile.lockEquipment && profile.equipment) {
         equipment = profile.equipment; eqSource = 'customer (locked)';
         if (explicitEq && explicitEq !== equipment) warnings.push(`Email mentions ${eqName(S, explicitEq)} but ${profile.name || 'customer'} is locked to ${eqName(S, equipment)}`);
-      } else if (explicitEq) { equipment = explicitEq; eqSource = 'email'; }
-      else if (profile && profile.equipment && profile.userSet && profile.userSet.equipment) { equipment = profile.equipment; eqSource = 'customer (you picked)'; } // a trailer you chose for this customer beats keyword guesses
+      } else if (explicitEq2) { equipment = explicitEq2; eqSource = 'email'; }
       else if (!(profile && profile.noLearnEq) && learnedGuess(store, toks, 'equipment')) { equipment = learnedGuess(store, toks, 'equipment'); eqSource = 'learned'; } // Vallen: always its own trailer unless the bid names one
       else if (profile && profile.equipment) { equipment = profile.equipment; eqSource = 'customer'; }
       // no trailer named, but it needs tarps / chains / coil racks: that's open deck (flatbed; the Hotshot rule below picks Hotshot when it's under 12k lbs and 40')
@@ -2187,9 +2187,20 @@ var SP = (function () {
     const { profile } = findProfile(st, sender);
     const pk = (profile && profile.email) || senderKey(sender); if (!pk || !key) return;
     const p = st.profiles[pk] || (st.profiles[pk] = { email: pk, name: (sender && sender.name) || '', company: '', lockEquipment: false, posts: 0 });
-    p.equipment = key; if (length) p.length = Number(length) || p.length;
-    p.userSet = Object.assign({}, p.userSet, { equipment: true });
+    p.equipment = key; if (length) p.length = Number(length) || p.length; // corrects the customer's learned trailer; SPOTR keeps learning from later posts as before
     p.fixes = (p.fixes || []).filter(r => r.field !== 'equipment'); // an older trailer correction (e.g. a reefer picked by mistake) doesn't come back
+    await save({ profiles: st.profiles });
+  }
+  // a quote for a customer SPOTR has no trailer for yet: remember the trailer it used (same as their first post would), so the next email starts with it
+  async function rememberEquipment(L) {
+    if (!L || !L.equipment) return;
+    const st = await getAll();
+    const { profile } = findProfile(st, L.sender);
+    const pk = (profile && profile.email) || senderKey(L.sender); if (!pk) return;
+    const p = st.profiles[pk];
+    if (p && p.equipment) return; // already learned: posts keep it up to date
+    const np = p || (st.profiles[pk] = { email: pk, name: (L.sender && L.sender.name) || '', company: '', lockEquipment: !ED.cowork, posts: 0 });
+    np.equipment = L.equipment; if (L.length) np.length = Number(L.length) || np.length;
     await save({ profiles: st.profiles });
   }
   async function saveFacility(sender, name, loc) {
@@ -2209,7 +2220,7 @@ var SP = (function () {
 
   return {
     EQUIPMENT, OPTIONS, DEFAULT_SETTINGS, SEED_PROFILES, EDITION: ED,
-    parseEmail, sprinterEmail, noteMiss, addContact, saveFacility, saveCustomerEquipment, parseCityState, loadFp, findPost, postLocs, carrierScore, ignoreSender, computeQuote, saveQuote, quoteText, quoteListText, firstName, coverageNote, rememberCoveredRefs, reopenCovered, rememberQuadBook, plainCity, placeVariants, STATE_NAMES, senderFromText, learn, rememberCovered, teachStatus, getAll, save, addHistory, findProfile, eqName, vanNoTs,
+    parseEmail, sprinterEmail, noteMiss, addContact, saveFacility, saveCustomerEquipment, rememberEquipment, parseCityState, loadFp, findPost, postLocs, carrierScore, ignoreSender, computeQuote, saveQuote, quoteText, quoteListText, firstName, coverageNote, rememberCoveredRefs, reopenCovered, rememberQuadBook, plainCity, placeVariants, STATE_NAMES, senderFromText, learn, rememberCovered, teachStatus, getAll, save, addHistory, findProfile, eqName, vanNoTs,
     fmt: { mdyyyy, mdyy, to12h, money, lbs, ascii, isoDate, fromIso, esc },
     _t: { findLanes, parseBlock, tokens, detectEquipment, stopsText }
   };
