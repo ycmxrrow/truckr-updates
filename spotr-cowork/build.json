@@ -1,5 +1,5 @@
 {
- "version": "1.43.9",
+ "version": "1.44.0",
  "files": {
   "offscreen.html": 235,
   "popup.html": 5843,
@@ -17,7 +17,7 @@
   "content/hatfield.js": 9434,
   "lib/boards.js": 54932,
   "lib/edition.js": 251,
-  "lib/core.js": 203959,
+  "lib/core.js": 204674,
   "lib/citygeo.js": 770731,
   "lib/ui.js": 59138,
   "lib/zips.js": 618547,
