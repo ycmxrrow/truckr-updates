@@ -20,6 +20,7 @@
   button.ghost{background:#fff;color:#c2410c}
   button.del{background:#fff;color:#b42318;border-color:#b42318;padding:3px 8px}
   .recent div{padding:6px 0;border-bottom:1px dashed #eee;font-size:12px}
+  #saveBar[hidden],#saveCust[hidden]{display:none!important}
   .savemsg.ok{color:#2e9e5b}.savemsg.warn{color:#e8a33d;font-weight:600}
   .bar{position:sticky;bottom:0;z-index:5;background:#fff;border-top:1px solid #ece4de;padding:10px 24px;display:flex;gap:10px;align-items:center}
   #saved{color:#1a7f37;font-weight:600}
@@ -93,7 +94,7 @@
     <div class="wrap"><table id="misses"></table></div>
   </div>
   <div class="card">
-    <h2 style="display:flex;align-items:center;gap:10px">Customers (learned) <button id="saveCust" style="font-size:13px;padding:4px 14px">Save</button><span class="savemsg" style="font-size:12px;font-weight:400"></span></h2>
+    <h2 style="display:flex;align-items:center;gap:10px">Customers (learned) <button id="saveCust" style="font-size:13px;padding:4px 14px" hidden>Save</button><span class="savemsg" style="font-size:12px;font-weight:400"></span></h2>
     <div class="muted">Each post updates the customer's trailer, length, accessorials, commodity, hours, transit days and rate margin. "Lock" means that customer always gets that trailer. DAT commodity "note:first" = first part of their note (e.g. "Sheets on Skids").</div>
     <div class="wrap"><table id="profiles"></table></div>
     <div style="margin-top:8px"><button class="ghost" id="addProfile">+ Add customer</button></div>
@@ -128,7 +129,7 @@
     <button class="del" id="resetSel">Clear taught fields</button>
   </div>
 </main>
-<div class="bar"><button id="save" style="font-size:15px;padding:8px 26px">Save changes</button><span id="saved" class="savemsg"></span></div>
+<div class="bar" id="saveBar" hidden><button id="save" style="font-size:15px;padding:8px 26px">Save changes</button><span id="saved" class="savemsg"></span></div>
 <script src="lib/edition.js"></script>
 <script src="lib/core.js"></script>
 <script src="lib/ui.js"></script>

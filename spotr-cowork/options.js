@@ -205,10 +205,13 @@
   $('signins').innerHTML = BOARDS_UI.map(b => signinRow(b, null, true)).join(''); wireSignins();
   BOARDS_UI.forEach(b => checkSignin(b, false));
 
-  const doSave = async () => { collect(); await SP.save({ settings: st.settings, profiles: st.profiles }); dirty = false; document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Saved ✔ Open emails update in a couple of seconds'; e.className = 'savemsg ok'; }); setTimeout(() => document.querySelectorAll('.savemsg').forEach(e => { e.textContent = ''; }), 4000); };
+  // the Save buttons only show when something changed that needs saving
+  const showSave = on => { if ($('saveBar')) $('saveBar').hidden = !on; if ($('saveCust')) $('saveCust').hidden = !on; };
+  const doSave = async () => { collect(); await SP.save({ settings: st.settings, profiles: st.profiles }); dirty = false; if ($('saveCust')) $('saveCust').hidden = true; document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Saved ✔ Open emails update in a couple of seconds'; e.className = 'savemsg ok'; }); setTimeout(() => { if (!dirty) { showSave(false); document.querySelectorAll('.savemsg').forEach(e => { e.textContent = ''; }); } }, 2500); };
   let dirty = false;
-  document.addEventListener('input', ev => { if (ev.target.closest && ev.target.closest('main') && !(ev.target.id || '').startsWith('paste')) { dirty = true; document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Unsaved changes: click Save'; e.className = 'savemsg warn'; }); } }, true);
-  document.addEventListener('change', ev => { if (ev.target.closest && ev.target.closest('main') && ev.target.type !== 'file' && !(ev.target.id || '').startsWith('paste')) { dirty = true; document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Unsaved changes: click Save'; e.className = 'savemsg warn'; }); } }, true);
+  document.addEventListener('input', ev => { if (ev.target.closest && ev.target.closest('main') && !(ev.target.id || '').startsWith('paste')) { dirty = true; showSave(true); document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Unsaved changes: click Save'; e.className = 'savemsg warn'; }); } }, true);
+  document.addEventListener('change', ev => { if (ev.target.closest && ev.target.closest('main') && ev.target.type !== 'file' && !(ev.target.id || '').startsWith('paste')) { dirty = true; showSave(true); document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Unsaved changes: click Save'; e.className = 'savemsg warn'; }); } }, true);
+  document.addEventListener('click', ev => { const b = ev.target.closest && ev.target.closest('[data-delprof],[data-deleq],[data-delopt],#addProfile,#addEq,#addOpt'); if (b) { dirty = true; setTimeout(() => { showSave(true); document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Unsaved changes: click Save'; e.className = 'savemsg warn'; }); }, 0); } }, true);
   window.addEventListener('beforeunload', ev => { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } });
   $('save').onclick = doSave;
   if ($('saveCust')) $('saveCust').onclick = doSave;
