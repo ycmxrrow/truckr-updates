@@ -60,7 +60,7 @@ var SPUI = (function () {
   .need input.fac{font:12px Segoe UI,Arial;border:1px solid #f3a77c;border-radius:4px;padding:2px 5px;margin-left:4px}
   .need button{padding:2px 8px}
   .eqwrap{position:relative;display:inline-block}
-  select.eqchg{position:absolute;left:50%;top:100%;transform:translate(-50%,-4px);width:14px;height:11px;line-height:10px;font-size:9px;padding:0;margin:0;border:0;outline:0;background:transparent;color:inherit;opacity:.45;appearance:none;-webkit-appearance:none;text-align:center;text-align-last:center;cursor:pointer}
+  select.eqchg{position:absolute;left:50%;top:100%;transform:translate(-50%,-5px);width:18px;height:14px;line-height:13px;font-size:13px;padding:0;margin:0;border:0;outline:0;background:transparent;color:inherit;opacity:.6;appearance:none;-webkit-appearance:none;text-align:center;text-align-last:center;cursor:pointer}
   select.eqchg:hover,select.eqchg:focus{opacity:.9}
   .need select.eqpick{font:12px Segoe UI,Arial;border:1px solid #f3a77c;border-radius:4px;padding:1px 4px;margin-left:4px;max-width:150px}
   .lane .lbl{font-size:10px;font-weight:700;color:#c2410c;background:#ffe8dc;border-radius:4px;padding:1px 5px;letter-spacing:.3px}
@@ -215,6 +215,8 @@ var SPUI = (function () {
 
     const multi = loads.length > 1;
     if (host._expanded == null) host._expanded = false;           // multi-load emails start folded up
+    const reopenI = UI_REOPEN && Date.now() - UI_REOPEN.at < 10000 && !(host._reopened === UI_REOPEN.at && host._reopenN >= 3) ? loads.findIndex(x => x.key === UI_REOPEN.key) : -1;
+    if (reopenI >= 0) host._expanded = true; // you just changed a trailer: keep SPOTR open on that lane
     const isOpen = !multi || host._expanded;
     const laneWord = open.some(x => x.L.quoteRequest) || (p && p.quoteOnly) ? 'lanes' : 'loads';
     root.innerHTML = `<style>${CSS}</style>
@@ -346,6 +348,7 @@ var SPUI = (function () {
           x.alsoEquipment = (x.alsoEquipment || []).filter(e => e !== key);
         } });
         if (host._quotes) host._quotes = {}; // re-quote with the new trailer
+        if (L0) UI_REOPEN = { key: L0.key, at: Date.now() }; host._expanded = true;
         mount(host, ctx);
       });
     });
@@ -403,7 +406,10 @@ var SPUI = (function () {
       const todo = unposted.length ? unposted : open; // only the loads that aren't up yet
       doPost(root, todo.map(x => x.L), todo.map(x => x.L), todo.map(x => x.i));
     });
+    // after a trailer change: reopen that lane's quote with the new trailer's rates
+    if (reopenI >= 0) { host._reopenN = host._reopened === UI_REOPEN.at ? (host._reopenN || 0) + 1 : 1; host._reopened = UI_REOPEN.at; const qb = root.querySelector(`[data-quote="${reopenI}"]`); if (qb) setTimeout(() => qb.click(), 0); }
   }
+  let UI_REOPEN = null;
 
   // ✓ DAT / ✗ Truckstop as buttons: click to open that board's posted loads
   const BOARD_PAGES = { dat: 'https://one.dat.com/my-shipments', truckstop: 'https://main.truckstop.com/app/post/loads/manage#loads/loads' };
