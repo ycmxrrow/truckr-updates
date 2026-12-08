@@ -142,6 +142,10 @@
       // the CoWork columns: what you set here stays (SPOTR stops changing it on its own)
       p.userSet = p.userSet || {};
       if (!!p.listReplaces !== !!old.listReplaces) p.userSet.listReplaces = true;
+      if ((p.equipment || '') !== (old.equipment || '')) { // you changed the trailer here: it's this customer's trailer now, and older trailer corrections for them don't override it
+        p.userSet.equipment = true; p.fixes = (p.fixes || []).filter(r => r.field !== 'equipment');
+        const eqDef = (st.settings.equipment || []).find(e => e.key === p.equipment); if (eqDef && eqDef.length && (!p.length || Number(p.length) === Number(((st.settings.equipment || []).find(e => e.key === old.equipment) || {}).length))) p.length = eqDef.length;
+      }
       if (p._emailOnly !== undefined) { p.contactBy = p._emailOnly ? 'email' : (old.contactBy === 'email' ? '' : old.contactBy || ''); delete p._emailOnly; }
       if (p._origin !== undefined) {
         const o = String(p._origin || '').trim(), was = old.defaultOrigin ? [old.defaultOrigin.city, old.defaultOrigin.state].filter(Boolean).join(', ') + (old.defaultOrigin.zip ? ' ' + old.defaultOrigin.zip : '') : '';
@@ -201,7 +205,13 @@
   $('signins').innerHTML = BOARDS_UI.map(b => signinRow(b, null, true)).join(''); wireSignins();
   BOARDS_UI.forEach(b => checkSignin(b, false));
 
-  $('save').onclick = async () => { collect(); await SP.save({ settings: st.settings, profiles: st.profiles }); $('saved').textContent = 'Saved ✔'; setTimeout(() => $('saved').textContent = '', 2000); };
+  const doSave = async () => { collect(); await SP.save({ settings: st.settings, profiles: st.profiles }); dirty = false; document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Saved ✔ Open emails update in a couple of seconds'; e.className = 'savemsg ok'; }); setTimeout(() => document.querySelectorAll('.savemsg').forEach(e => { e.textContent = ''; }), 4000); };
+  let dirty = false;
+  document.addEventListener('input', ev => { if (ev.target.closest && ev.target.closest('main') && !(ev.target.id || '').startsWith('paste')) { dirty = true; document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Unsaved changes: click Save'; e.className = 'savemsg warn'; }); } }, true);
+  document.addEventListener('change', ev => { if (ev.target.closest && ev.target.closest('main') && ev.target.type !== 'file' && !(ev.target.id || '').startsWith('paste')) { dirty = true; document.querySelectorAll('.savemsg').forEach(e => { e.textContent = 'Unsaved changes: click Save'; e.className = 'savemsg warn'; }); } }, true);
+  window.addEventListener('beforeunload', ev => { if (dirty) { ev.preventDefault(); ev.returnValue = ''; } });
+  $('save').onclick = doSave;
+  if ($('saveCust')) $('saveCust').onclick = doSave;
   $('addProfile').onclick = () => { collect(); st.profiles['new@customer.com'] = { email: 'new@customer.com', name: '', lockEquipment: true, options: [], posts: 0 }; render(); };
   $('addEq').onclick = () => { collect(); st.settings.equipment.push({ key: 'new', name: 'New', kw: [], dat: '', ts: '', length: 53 }); render(); };
   $('export').onclick = () => {
