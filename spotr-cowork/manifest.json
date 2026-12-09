@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SPOTR CoWork",
-  "version": "1.44.3",
+  "version": "1.44.4",
   "description": "SPOTR CoWork: one-click spot posting and quoting from email to DAT One and Truckstop. Learns your customers as you work.",
   "permissions": [
     "storage",

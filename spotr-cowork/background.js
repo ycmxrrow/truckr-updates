@@ -1146,17 +1146,20 @@ chrome.commands.onCommand.addListener(async cmd => {
 });
 
 // ---------- CLOSR bridge (1.43.0): EMAILR inside CLOSR hands SPOTR an email; SPOTR reads it, Collin reviews in EMAILR, then SPOTR posts with Chrome's own DAT / Truckstop sign-ins ----------
-const CLOSR_BR = 'http://127.0.0.1:47615'; let closrBrRunning = false;
+const CLOSR_BR = 'http://127.0.0.1:47615'; let closrBrRunning = false, closrBrGen = 0, closrBrBeat = 0;
+/* 1.44.4: a request that never answers can't lock the bridge any more (every poll times out, and the 30-second alarm restarts a stalled loop) */
 async function closrBridgeLoop() {
-  if (closrBrRunning) return; closrBrRunning = true;
+  if (closrBrRunning && Date.now() - closrBrBeat < 70000) return;
+  const gen = ++closrBrGen; closrBrRunning = true;
   try {
-    for (;;) {
-      let j = null;
-      try { const r = await fetch(CLOSR_BR + '/bridge/next?tool=spotr&wait=25', { cache: 'no-store' }); if (!r.ok) throw new Error('bridge'); j = await r.json(); }
-      catch (e) { await new Promise(res => setTimeout(res, 15000)); continue; }   // CLOSR not open: try again shortly
-      if (j && j.job) await closrBridgeJob(j.job);
+    while (gen === closrBrGen) {
+      closrBrBeat = Date.now(); let j = null; const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 30000);
+      try { const r = await fetch(CLOSR_BR + '/bridge/next?tool=spotr&wait=20&v=' + chrome.runtime.getManifest().version, { cache: 'no-store', signal: ctl.signal }); if (!r.ok) throw new Error('bridge'); j = await r.json(); }
+      catch (e) { clearTimeout(to); await new Promise(res => setTimeout(res, 5000)); continue; }   // CLOSR not open: try again shortly
+      clearTimeout(to);
+      if (j && j.job) { closrBrBeat = Date.now(); await closrBridgeJob(j.job); }
     }
-  } finally { closrBrRunning = false; }
+  } finally { if (gen === closrBrGen) closrBrRunning = false; }
 }
 const brLoc = l => l ? [l.city, l.state].filter(Boolean).join(', ') : '';
 function brView(L, st) {   // what EMAILR shows for review; SPOTR's own load stays inside it untouched
@@ -1210,4 +1213,4 @@ async function closrBridgeJob(job) {
 }
 chrome.alarms.create('closr-bridge', { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(a => { if (a && a.name === 'closr-bridge') closrBridgeLoop(); });
-closrBridgeLoop();
+setTimeout(closrBridgeLoop, 500);

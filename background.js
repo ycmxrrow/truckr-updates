@@ -403,12 +403,15 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
 });   /* "Use it here": you chose this computer */
 // ---------- CLOSR bridge: EMAILR (inside CLOSR) hands TRUCKR a carrier email; TRUCKR answers with the same reply it writes in Outlook ----------
 const CLOSR_BR = 'http://127.0.0.1:47615'; let closrBrRunning = false;
-async function closrBridgeLoop() { if (closrBrRunning) return; closrBrRunning = true;
-  try { for (;;) { let j = null; try { const r = await fetch(CLOSR_BR + '/bridge/next?tool=truckr&wait=25', { cache: 'no-store' }); if (!r.ok) throw new Error('bridge'); j = await r.json(); } catch (e) { await new Promise(res => setTimeout(res, 15000)); continue; } if (j && j.job) await closrBridgeJob(j.job); } } finally { closrBrRunning = false; } }
+let closrBrGen = 0, closrBrBeat = 0;   /* 1.1.25: a request that never answers can't lock the bridge any more */
+async function closrBridgeLoop() { if (closrBrRunning && Date.now() - closrBrBeat < 70000) return; const gen = ++closrBrGen; closrBrRunning = true;
+  try { while (gen === closrBrGen) { closrBrBeat = Date.now(); let j = null; const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 30000);
+      try { const r = await fetch(CLOSR_BR + '/bridge/next?tool=truckr&wait=20&v=' + chrome.runtime.getManifest().version, { cache: 'no-store', signal: ctl.signal }); if (!r.ok) throw new Error('bridge'); j = await r.json(); } catch (e) { clearTimeout(to); await new Promise(res => setTimeout(res, 5000)); continue; }
+      clearTimeout(to); if (j && j.job) { closrBrBeat = Date.now(); await closrBridgeJob(j.job); } } } finally { if (gen === closrBrGen) closrBrRunning = false; } }
 async function closrBridgeJob(job) { let out;
   try { const st = await chrome.storage.local.get(['book', 'settings', 'customers', 'rules']); if (st.rules) TR.setRules(st.rules); const settings = Object.assign({}, TR.DEFAULTS, st.settings || {}); const m = job.msg || {};
     const inq = TR.parseInquiry({ subject: m.subject || '', from: { email: m.addr || '', name: m.from || '' }, body: m.text || '' }, { customers: st.customers || [] }); const res = TR.match(inq, st.book || []); const load = res.best || (res.ranked && res.ranked[0] && res.ranked[0].load);
     if (!load) out = { ok: false, error: (st.book || []).length ? 'TRUCKR could not match this email to one of your posted loads.' : 'TRUCKR has no posted loads yet. Open TRUCKR in Chrome so it can sync your DAT and Truckstop posts.' };
     else out = { ok: true, reply: TR.buildReply(load, inq, settings), load: TR.laneText(load.origin, load.dest), sure: !!res.sure }; } catch (e) { out = { ok: false, error: 'TRUCKR: ' + (e && e.message || e) }; }
   try { await fetch(CLOSR_BR + '/bridge/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ id: job.id }, out)) }); } catch (e) {} }
-chrome.alarms.create('closr-bridge', { periodInMinutes: 0.5 }); chrome.alarms.onAlarm.addListener(a => { if (a && a.name === 'closr-bridge') closrBridgeLoop(); }); closrBridgeLoop();
+chrome.alarms.create('closr-bridge', { periodInMinutes: 0.5 }); chrome.alarms.onAlarm.addListener(a => { if (a && a.name === 'closr-bridge') closrBridgeLoop(); }); setTimeout(closrBridgeLoop, 500);
