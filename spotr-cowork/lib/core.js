@@ -124,6 +124,10 @@ var SP = (function () {
       equipment: 'van', lockEquipment: true, smallVan: true, // small (1-2 pallets, light) = sprinter van size: post as a partial van
       posts: 0, seeded: true, seedVer: 1
     },
+    'notifications@freightview.com': { // Freightview TMS "Spot quote request" emails (Homelike Flooring): Equipment / Hauling / Pick up / Deliver at blocks, quoted in their portal
+      email: 'notifications@freightview.com', name: 'Homelike Flooring (Freightview)', company: 'Homelike Flooring', postQuotes: true, exactSender: true,
+      equipment: 'van', lockEquipment: false, noLearnEq: true, length: 53, defaultDatCommodity: 'Flooring', posts: 0, seeded: true, seedVer: 1
+    },
     'insighttms@t-insight.com': { // Insight TMS (MercuryGate) "Request for Bids" for VALLEN - USA / VALLEN - CANADA
       email: 'insighttms@t-insight.com', name: 'Vallen (Insight TMS bids)', company: 'Vallen', postQuotes: true, exactSender: true,
       equipment: 'van', lockEquipment: false, noLearnEq: true, noHotshot: true, smallVan: true, // 53' dry van unless the bid says otherwise
@@ -1318,6 +1322,7 @@ var SP = (function () {
       const pr = findProfile(store, sender);
       if (pr.profile && pr.match === 'sender' && pr.profile.ignore) return [];
       const top = clean.split(/\n\s*(?:-{2,}\s*original message|From:\s*\S.*\n\s*(?:Sent|Date):)/i)[0];
+      if (/\b(?:uses\s+freightview|provide\s+(?:us\s+)?(?:a|your)\s+(?:spot\s+)?(?:quote|rate)\s+for\s+(?:the\s+following|this)\s+shipment|spot\s+quote\s+request)\b/i.test(top + ' ' + ((sender && sender.subject) || ''))) isQuoteReq = true; // Freightview (Homelike Flooring) quote requests: the "carrier portal" footer isn't a carrier writing in
       if (!isQuoteReq && carrierScore(top) >= (pr.profile ? 3 : 2)) return []; // someone SPOTR doesn't know: two carrier signs are enough
     }
     // only the new part of the message counts (not the old email it quotes) + the subject line
@@ -1770,8 +1775,19 @@ var SP = (function () {
           if (!/\bDEL\b/.test(load.note || '')) load.note = load.special = [tag, load.note].filter(Boolean).join(' - ');
         }
       }
+      { // Freightview: "Pick up: Adairsville, GA 30103 / Opens at: 3:00 PM | Closes at: 5:00 PM", same for "Deliver at:"
+        const t24 = (h, m, ap) => `${pad(Number(h) % 12 + (/p/i.test(ap) ? 12 : 0))}:${m || '00'}`;
+        const win = re => { const m = topPart.match(re); return m ? [t24(m[1], m[2], m[3]), t24(m[4], m[5], m[6])] : null; };
+        const T = '(\\d{1,2})(?::(\\d{2}))?\\s*([ap])\\.?m\\.?';
+        const pw = win(new RegExp('^\\s*pick\\s*-?\\s*up(?:\\s+at)?\\s*:[^\\n]*\\n\\s*opens\\s+at\\s*:\\s*' + T + '[^\\n]*?closes\\s+at\\s*:\\s*' + T, 'im'));
+        const dw = win(new RegExp('^\\s*deliver(?:y)?(?:\\s+at)?\\s*:[^\\n]*\\n\\s*opens\\s+at\\s*:\\s*' + T + '[^\\n]*?closes\\s+at\\s*:\\s*' + T, 'im'));
+        if (pw && pw[0] < pw[1] && !lane.fixed) { load.ts = Object.assign({}, load.ts, { pickupStart: pw[0], pickupEnd: pw[1] }); load.dat = Object.assign({}, load.dat, { pickupHours: `${pw[0]}-${pw[1]}` }); }
+        if (dw && dw[0] < dw[1] && !lane.fixed) { load.ts = Object.assign({}, load.ts, { dropStart: dw[0], dropEnd: dw[1] }); load.dat = Object.assign({}, load.dat, { dropHours: `${dw[0]}-${dw[1]}` }); }
+        const fv = topPart.match(/^\s*(.{2,40}?)\s+uses\s+freightview\b/im); // the shipper behind the Freightview email
+        if (fv && !load.label) load.label = fv[1].trim().slice(0, 24);
+      }
       { // "Product: COCONUT FATTY ACID (C101) - KOSHER" is the commodity; "HazMat?: No" / "Kosher?: YES" form lines aren't carrier notes
-        const pr = topPart.match(/^\s*(?:product|commodity|material)\s*:\s*([^\n]{3,60})$/im);
+        const pr = topPart.match(/^\s*(?:product|commodity|material|hauling)\s*:\s*\n?\s*([^\n]{3,60})$/im);
         if (pr && (!load.datCommodity || load.datCommodity === (profile && profile.tsCommodity) || load.datCommodity === (profile && profile.defaultDatCommodity))) {
           const c = pr[1].replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
           if (c) load.datCommodity = titleCase(c.toLowerCase());
