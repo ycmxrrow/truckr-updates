@@ -158,8 +158,8 @@ var SP = (function () {
     },
     '@ntlifts.com': { // Tim Byl (New Tec / NT Lifts, Sioux Center IA): "New Tec Load List" with the loads in an attached PDF (Origin | Destination | Load Size | Weight | Trailer Type | Rate)
       email: '@ntlifts.com', name: 'NT Lifts', company: 'New Tec (NT Lifts)', postQuotes: true, readPdf: true, contacts: ['Tim Byl'],
-      equipment: 'flatbed', lockEquipment: false, length: 48, datCommodity: 'Material Handling Equipment', tsCommodity: 'Machinery Used or Reconditioned', force: ['readPdf', 'datCommodity'], // lifts and construction equipment (Tim, 11/19)
-      posts: 0, seeded: true, seedVer: 2
+      equipment: 'flatbed', lockEquipment: false, length: 48, datCommodity: 'Material Handling Equipment', tsCommodity: 'Machinery Used or Reconditioned', contactBy: 'email', force: ['readPdf', 'datCommodity', 'contactBy'], // lifts and construction equipment (Tim, 11/19); DAT: your email only, no phone (12/14)
+      posts: 0, seeded: true, seedVer: 3
     },
     '@srinc.us.com': { // Dalpat Singh / Ravi S (Sigma Recycling Inc): "Bloomington MN to Anderson IN / 53"FT - 44K" + "1 Load pick-up Tuesday 12/01 and delivery Wednesday 12/02 @ 12PM"
       email: '@srinc.us.com', name: 'Sigma Recycling', company: 'Sigma Recycling Inc', postQuotes: true, subjectLoads: true, contacts: ['Dalpat Singh', 'Ravi S'],
@@ -537,6 +537,11 @@ var SP = (function () {
   // Short one-line requests (RFP Lumber): "Troutdale Oregon too Oroville CA 12,000 LBS ready", "Orovillle too Campbell plus sf 9900 lbs"
   const STATE_NAMES = { alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', california: 'CA', colorado: 'CO', connecticut: 'CT', delaware: 'DE', florida: 'FL', georgia: 'GA', hawaii: 'HI', idaho: 'ID', illinois: 'IL', indiana: 'IN', iowa: 'IA', kansas: 'KS', kentucky: 'KY', louisiana: 'LA', maine: 'ME', maryland: 'MD', massachusetts: 'MA', michigan: 'MI', minnesota: 'MN', mississippi: 'MS', missouri: 'MO', montana: 'MT', nebraska: 'NE', nevada: 'NV', 'new hampshire': 'NH', 'new jersey': 'NJ', 'new mexico': 'NM', 'new york': 'NY', 'north carolina': 'NC', 'north dakota': 'ND', ohio: 'OH', oklahoma: 'OK', oregon: 'OR', pennsylvania: 'PA', 'rhode island': 'RI', 'south carolina': 'SC', 'south dakota': 'SD', tennessee: 'TN', texas: 'TX', utah: 'UT', vermont: 'VT', virginia: 'VA', washington: 'WA', 'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY' };
   // ", Utah" / ", New Mexico" (after a comma, or a city followed by the state then a dash, ZIP, "DELIVERY" or the end of the line)
+  const STATE_CODES = Object.values(STATE_NAMES).concat(['DC']);
+  const ABBR_ALONE_RE = new RegExp('\\b(KCK|KCMO|PHX|SLC|OKC|STL|DFW|ABQ|NYC)\\b(?!\\s*,?\\s*(?:' + STATE_CODES.join('|') + ')\\b)', 'gi');
+  const MAJOR_CITY = { chicago: 'IL', houston: 'TX', dallas: 'TX', 'fort worth': 'TX', 'san antonio': 'TX', austin: 'TX', 'el paso': 'TX', atlanta: 'GA', denver: 'CO', phoenix: 'AZ', tucson: 'AZ', 'las vegas': 'NV', reno: 'NV', 'salt lake city': 'UT', seattle: 'WA', spokane: 'WA', boise: 'ID', detroit: 'MI', 'grand rapids': 'MI', cleveland: 'OH', columbus: 'OH', cincinnati: 'OH', toledo: 'OH', pittsburgh: 'PA', philadelphia: 'PA', baltimore: 'MD', boston: 'MA', nashville: 'TN', memphis: 'TN', knoxville: 'TN', louisville: 'KY', indianapolis: 'IN', milwaukee: 'WI', minneapolis: 'MN', 'st. paul': 'MN', omaha: 'NE', 'oklahoma city': 'OK', tulsa: 'OK', 'little rock': 'AR', 'new orleans': 'LA', 'baton rouge': 'LA', 'st. louis': 'MO', 'st louis': 'MO', 'kansas city': 'MO', wichita: 'KS', 'des moines': 'IA', albuquerque: 'NM', charlotte: 'NC', raleigh: 'NC', jacksonville: 'FL', miami: 'FL', orlando: 'FL', tampa: 'FL', birmingham: 'AL', 'san diego': 'CA', sacramento: 'CA', fresno: 'CA', 'los angeles': 'CA', 'san francisco': 'CA', 'salt lake': 'UT', buffalo: 'NY', albany: 'NY', richmond: 'VA', 'virginia beach': 'VA' };
+  const CITY_ABBR = { phx: ['Phoenix', 'AZ'], slc: ['Salt Lake City', 'UT'], okc: ['Oklahoma City', 'OK'], kck: ['Kansas City', 'KS'], kcmo: ['Kansas City', 'MO'], kc: ['Kansas City', ''], stl: ['St. Louis', 'MO'], nyc: ['New York', 'NY'], 'la': ['Los Angeles', 'CA'], sf: ['San Francisco', 'CA'], 'san fran': ['San Francisco', 'CA'], abq: ['Albuquerque', 'NM'], dfw: ['Dallas', 'TX'], chi: ['Chicago', 'IL'], chitown: ['Chicago', 'IL'], indy: ['Indianapolis', 'IN'], nola: ['New Orleans', 'LA'], 'ft worth': ['Fort Worth', 'TX'], 'ft. worth': ['Fort Worth', 'TX'], 'ft wayne': ['Fort Wayne', 'IN'], 'ft. wayne': ['Fort Wayne', 'IN'], 'ft lauderdale': ['Fort Lauderdale', 'FL'], 'ft. lauderdale': ['Fort Lauderdale', 'FL'], 'ft myers': ['Fort Myers', 'FL'], 'ft. myers': ['Fort Myers', 'FL'], 'ft smith': ['Fort Smith', 'AR'], 'ft. smith': ['Fort Smith', 'AR'], 'ft collins': ['Fort Collins', 'CO'], 'ft. collins': ['Fort Collins', 'CO'] };
+  const STATE_ZIP_RE = new RegExp('([A-Za-z.])\\s+(' + Object.keys(STATE_NAMES).sort((a, b) => b.length - a.length).map(n => n.replace(/ /g, '\\s+')).join('|') + ')\\s*,?\\s*(\\d{5})\\b', 'gi');
   const STATE_LONG_RE = new RegExp('(,\\s*)(' + Object.keys(STATE_NAMES).sort((a, b) => b.length - a.length).map(n => n.replace(/ /g, '\\s+')).join('|') + ')(?=\\s*(?:\\d{5}|[-–—]|\\s{2,}|\\t|$|\\.|,|\\)|\\s+(?:to\\b|too\\b|->|→|deliver|del\\b|pick|pu\\b|by\\b|on\\b|asap|ready|\\d)))()', 'gim');
   const editDist = (a, b) => { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; };
   // cities in a state, from the ZIP list: exact name, else the closest spelling (1-2 letters off, same first letter)
@@ -587,6 +592,7 @@ var SP = (function () {
     const t = String(txt || '').replace(/[.,;:!?]+$/, '').replace(/\s+/g, ' ').trim(); if (!t) return null;
     const aliases = Object.assign({ sf: 'San Francisco, CA', 'san fran': 'San Francisco, CA', la: 'Los Angeles, CA', slc: 'Salt Lake City, UT', kc: 'Kansas City, MO', okc: 'Oklahoma City, OK' }, (profile && profile.cityAliases) || {});
     const al = aliases[t.toLowerCase()]; if (al) { const [c, st] = al.split(/,\s*/); return { city: c, state: st, zip: '' }; }
+    { const a = CITY_ABBR[t.toLowerCase()]; if (a && a[1]) return { city: a[0], state: a[1], zip: '' }; } // "phx" -> Phoenix, AZ
     const z = t.match(/\s(\d{5})$/); const t2 = z ? t.slice(0, z.index) : t;
     let city = t2, st = '';
     const sn = Object.keys(STATE_NAMES).sort((a, b) => b.length - a.length).find(n => new RegExp('[\\s,]' + n + '$', 'i').test(' ' + t2));
@@ -597,6 +603,7 @@ var SP = (function () {
     const k = Object.keys(known).find(x => x === city.toLowerCase()) || Object.keys(known).find(x => x.length > 4 && editDist(x, city.toLowerCase()) <= 1); // "Orovillle" -> Oroville
     if (k) { city = titleCase(k); st = st || known[k]; }
     if (/[!?]/.test(t)) return null; // "be sure! Sounds good" is a sentence, not a place
+    if (!st && !k && MAJOR_CITY[city.toLowerCase()] && !(profile && profile.homeState && stateCity(city, profile.homeState))) st = MAJOR_CITY[city.toLowerCase()]; // "Oroville to Chicago": a big city everyone knows
     if (!st) { st = (profile && profile.homeState) || ''; if (st && !k) { const fix = stateCity(city, st); if (!fix && typeof globalThis !== 'undefined' && globalThis.SP_ZIPS) return null; if (fix) city = fix; } } // a real city in their home state ("Cambell" -> Campbell), or it's not a place
     return st ? { city: titleCase(city), state: st, zip: z ? z[1] : '' } : null;
   }
@@ -1281,6 +1288,18 @@ var SP = (function () {
       .replace(/^[^\n]*\b(?:originated from outside (?:of )?(?:the|your|our) organi[sz]ation|external (?:email|sender)\b[^\n]*(?:caution|links|attachments)|caution:\s*external)[^\n]*$/gim, ''); // Outlook's "CAUTION: This email originated from outside…" banner is not part of the load
     // a state written out ("SALT LAKE CITY, UTAH", "Dallas, Texas 75201", "Erie Pennsylvania -"): read it as its 2-letter code so no lane is missed
     clean = clean.replace(STATE_LONG_RE, (m, sep, name, tail) => sep + STATE_NAMES[name.toLowerCase().replace(/\s+/g, ' ')] + tail);
+    // "Kansas City Kansas, 66155" -> "Kansas City, KS 66155"; "River Falls, WI. 54022" -> "River Falls, WI 54022"
+    clean = clean.replace(STATE_ZIP_RE, (m, pre, name, zip) => `${pre}, ${STATE_NAMES[name.toLowerCase().replace(/\s+/g, ' ')]} ${zip}`)
+      .replace(/,\s*([A-Z]{2})\.\s*(\d{5})\b/g, (m, st, z) => STATE_CODES.includes(st) ? `, ${st} ${z}` : m);
+    // "KCK to River Falls, WI": shorthand towns written alone
+    clean = clean.replace(ABBR_ALONE_RE, (m, a) => { const c = CITY_ABBR[a.toLowerCase()]; return c && c[1] ? `${c[0]}, ${c[1]}` : m; });
+    clean = clean.replace(/(,\s*[A-Z]{2}\b\.?)\s+or\s+(?=(?:from\s+)?[A-Z][a-z])/g, '$1\nor '); // "…to River Falls, WI. or Kansas City, KS to Peoria, IL": two lanes on one line
+    // "From Oxnard CA to St Joseph MI": no commas -> "From Oxnard, CA to St Joseph, MI"
+    clean = clean.split('\n').map(l => {
+      const m = l.match(/^(\s*(?:from\s+)?)([A-Za-z][A-Za-z .'-]{1,40}?)\s+([A-Za-z]{2})\s+(to|too|->|→|–|-)\s+([A-Za-z][A-Za-z .'-]{1,40}?)\s+([A-Za-z]{2})\b(\.?)(.*)$/i);
+      if (!m || /,/.test(m[2] + m[5]) || !STATE_CODES.includes(m[3].toUpperCase()) || !STATE_CODES.includes(m[6].toUpperCase())) return l;
+      return `${m[1]}${m[2]}, ${m[3].toUpperCase()} ${m[4]} ${m[5]}, ${m[6].toUpperCase()}${m[8]}`;
+    }).join('\n');
     const lines = clean.split('\n').map(l => l.replace(/\s+$/, ''));
     // lines that belong to an email WE sent (quoted further down a customer's reply): "From: Collin Morrow <collin@fidefreight.com>" … up to the next "From:"
     const ourRanges = []; {
@@ -1326,6 +1345,7 @@ var SP = (function () {
     if (!lanes.length && prof00 && prof00.terse) lanes = findStopList(lines, subj, prof00); // a multi-stop list ("oroville too 5 stops below")
     if (!lanes.length && prof00 && prof00.terse) lanes = findTerseLane(lines, subj, prof00); // customers who send one-line lanes
     if (!lanes.length && !(prof00 && prof00.noSmartRead)) lanes = findFreeLane(clean, subj); // smart read: anyone else's quote / truck request
+    if (prof00 && prof00.terse && lanes.length === 1 && !lanes[0].terse && !lanes[0].table && !lanes[0].stops) Object.assign(lanes[0], { terse: true, quoteStyle: true, src: subj || lanes[0].src }); // RFP: weight / tarps can be in the subject ("Truck Big Truck 48,000 LBS tarp 8'")
     if (!prof00 && lanes.length === 1 && !lanes[0].table && !lanes[0].bid) { lanes[0].quoteStyle = true; lanes[0].smart = true; } // smart read: a sender SPOTR doesn't know yet
     const { profile, match } = findProfile(store, sender);
     // matched by the person's name only (Outlook hid the address): file the loads under the customer, same as when the address shows
@@ -1394,12 +1414,20 @@ var SP = (function () {
     const opsEmail = !quoteAsk && OPS_RE.test(topPart + ' ' + subj) && !/^\s*available\b/im.test(topPart);
     const prof0 = findProfile(store, sender).profile;
     const knownSpot = !!(prof0 && (prof0.posts > 0 || prof0.seeded) && (!prof0.quoteOnly || prof0.postSingle));
+    // a reply in the thread that's just conversation ("10-4 thank you!", "Yessir, conestoga will work", "can you tell me the ETA?"): no load bar,
+    // the lane is only in the subject and the older emails it quotes. (A "covered" reply still takes loads down.)
+    const chatReply = /^\s*(?:re|aw|sv)\s*:/i.test(subj) && !(prof0 && (prof0.subjectLoads || prof0.terse)) && (() => {
+      const nl = topPart.split('\n'); const cut = nl.findIndex((l, i) => i > 0 && SIGNOFF.test(l)); const top = (cut > 0 ? nl.slice(0, cut) : nl).join('\n');
+      if (LANE_RE.test(top) || findPlaces(top).length) return false;
+      if (/\b\d{1,2}\/\d{1,2}\b|\$\s?\d|\b\d[\d,]*\s*(?:k\b|lbs?\b|#|pounds)|\b(?:quote|rate|price|pick\s*-?\s*up|deliver|load|truck|pallet|skid|crate)s?\b[^.\n?]{0,40}\b(?:for|on|from|to|at)\b[^.\n?]{0,25}\d/i.test(top)) return false;
+      return true;
+    })();
     const gate = load => {
       if (load.status === 'covered') return true;                    // kept so covered loads are remembered
       if (opsEmail) return false;
       const inQuoted = load._line > qCut;
       if (inQuoted && !quoteAsk) return false;                        // a lane in an older email further down the thread (only the ones a reply covers count)
-      if (quoteAsk || load._terse) return true;
+      if (quoteAsk || load._terse || (prof0 && prof0.terse)) return true; // customers who send one-line lanes (RFP Lumber): every lane they send counts
       const ev = [load.weight, load._eqExplicit || load.eqSource === 'customer (locked)', load.targetRate, load._dateExplicit, load.section && headingStatus(load.section, prof0) === 'available', load.ref].filter(Boolean).length;
       return knownSpot ? ev >= 2 : ev >= 3;                           // strangers need clear load details
     };
@@ -1630,8 +1658,8 @@ var SP = (function () {
 
       // ---- rate
       // posted rate: Premium Steel (and any customer with its own $ offset) = target - $; everyone else keeps a 12% margin
-      const pctOff = S.postMarginPct != null ? S.postMarginPct : 12;
-      const flatOff = profile && profile.rateOffset != null;
+      const pctOff = Number(S.postMarginPct) > 0 ? Number(S.postMarginPct) : 12;
+      const flatOff = profile && profile.rateOffset != null && Number(profile.rateOffset) > 0; // an offset of $0 or less would post at/over the customer's rate: use the normal margin
       const offset = flatOff ? profile.rateOffset : (parts.targetRate ? Math.round(parts.targetRate * pctOff / 100) : 0);
       const rate = parts.targetRate ? Math.max(0, flatOff ? parts.targetRate - offset : Math.round(parts.targetRate * (1 - pctOff / 100) / 25) * 25) : null;
 
@@ -1666,9 +1694,15 @@ var SP = (function () {
       { const seenFix = new Set();
         const fixSt = loc => { if (!loc || !/^\d{5}$/.test(loc.zip || '') || !loc.state) return; const z = zipLoc(loc.zip); if (!z || !z.state || z.state === loc.state) return;
           const sameTown = z.city && String(z.city).toLowerCase().replace(/[^a-z]/g, '') === String(loc.city || '').toLowerCase().replace(/[^a-z]/g, '');
-          if (!sameTown && stateCityLoose(loc.city, loc.state)) return; // a real town in the state they wrote: keep it (the ZIP may be the typo)
+          if (!sameTown && stateCityLoose(loc.city, loc.state)) { // a real town in the state they wrote: the ZIP is the typo ("Toledo, OH 46312"): drop it, the boards place the town by name
+            const k0 = `${loc.city}|${loc.state}|z`; if (!seenFix.has(k0)) { seenFix.add(k0); load.warnings.push(`${titleCase(loc.city)}, ${loc.state}: ZIP ${loc.zip} is in ${z.state}, so SPOTR left the ZIP off`); }
+            loc.zip = ''; return; }
           const k = `${loc.city}|${loc.state}`; if (!seenFix.has(k)) { seenFix.add(k); load.warnings.push(`${titleCase(loc.city)}, ${loc.state} ${loc.zip}: that ZIP is in ${z.state}, so SPOTR used ${titleCase(loc.city)}, ${z.state}`); }
           loc.state = z.state; };
+        // shorthand towns ("Phx, AZ", "SLC", "KCK"): the boards need the real name
+        const ABBR = CITY_ABBR;
+        const unAbbr = loc => { if (!loc || !loc.city) return; const a = ABBR[String(loc.city).toLowerCase().trim()]; if (!a) return; if (a[1] && loc.state && loc.state !== a[1]) return; if (!a[1] && !loc.state) return; loc.city = a[0]; if (!loc.state) loc.state = a[1]; };
+        [load.origin, load.dest, ...((load.stops && load.stops.picks) || []), ...((load.stops && load.stops.drops) || [])].forEach(unAbbr);
         [load.origin, load.dest, ...((load.stops && load.stops.picks) || []), ...((load.stops && load.stops.drops) || [])].forEach(fixSt);
         if (load.stops) load.dat = Object.assign({}, load.dat, { comments: String(load.dat.comments || '').replace(/^((?:\d+ PU \d+ DEL)\n)[\s\S]*?(?=\n(?!PU |DEL )|$)/, () => datStopsText(load.stops)) }); }
       if (lane.coverLoads && load.targetRate) load.quoteRequest = false; // Sigma: loads with dates and their rate: Spot Post, not a quote
@@ -1803,8 +1837,18 @@ var SP = (function () {
       // NewTechWood "CHEAPEST WAY POSSIBLE" = a sprinter van: keep what the sprinter email needs (pallets, sizes, handling)
       load.sprinterAsk = /\bcheapest\s+way(?:\s+possible)?\b/i.test(clean);
       if (load.sprinterAsk) {
-        const groups = []; const reG = /(\d+)\s*x\s*(pallets?|crates?|skids?|bundles?|boxes?)\s*:?[^\n]*\n(?:\s*\n)*\s*(\d{1,3}\s*x\s*\d{1,3}\s*x\s*\d{1,3})/gi; let mg;
-        while ((mg = reG.exec(clean))) groups.push({ n: Number(mg[1]), kind: mg[2].toLowerCase().replace(/s$/, ''), dims: mg[3].replace(/\s+/g, '') });
+        // "1x Pallet: (MUST BE TARPED)" / "1 Pallet:" / "2 @ 48x40x50" / "Pallet: 96x38x12", the size on the same line or a line or two below
+        const D3 = '(\\d{1,3}(?:\\.\\d+)?\\s*["”″]?\\s*[xX×*]\\s*\\d{1,3}(?:\\.\\d+)?\\s*["”″]?\\s*[xX×*]\\s*\\d{1,3}(?:\\.\\d+)?)';
+        const dimsOf = s => s.replace(/["”″\s]/g, '').replace(/[X×*]/g, 'x');
+        const groups = []; const reG = new RegExp('(?:^|[^\\d.])(\\d{1,3})\\s*[xX]?\\s*(pallets?|crates?|skids?|bundles?|boxes?|pcs?|pieces?)\\b\\s*:?[^\\n\\d]{0,80}(?:\\n[^\\S\\n]*){0,3}' + D3, 'gi'); let mg;
+        while ((mg = reG.exec(clean))) groups.push({ n: Number(mg[1]) || 1, kind: mg[2].toLowerCase().replace(/^pcs?$|^pieces?$/, 'piece').replace(/s$/, ''), dims: dimsOf(mg[3]) });
+        if (!groups.length) { // no count by the size: every size in the email, one each (or the "N pallets" count when there's a single size)
+          const all = [...clean.matchAll(new RegExp(D3, 'g'))].map(m => dimsOf(m[1])).filter(x => { const [a, b] = x.split('x').map(Number); return a >= 12 && b >= 6; });
+          const cnt = clean.match(/\b(\d{1,3})\s*[xX]?\s*(pallets?|crates?|skids?|bundles?|boxes?)\b/i);
+          const kind = cnt ? cnt[2].toLowerCase().replace(/s$/, '') : 'pallet';
+          if (all.length === 1) groups.push({ n: cnt ? Number(cnt[1]) || 1 : 1, kind, dims: all[0] });
+          else all.forEach(x => groups.push({ n: 1, kind, dims: x }));
+        }
         load.pieces = groups;
         const h = [];
         h.push('EDGE PROTECTORS REQUIRED'); // always, on every sprinter email (Collin), whether the customer says it or not
@@ -1818,7 +1862,7 @@ var SP = (function () {
       applyFixes(store, profile, load);
       if (load.autoFixed) { load.key = loadKey(sender, load); load.missing = ['equipment', 'weight'].filter(k => !load[k]); if (!load.length) load.missing.push('length'); }
       return load;
-    }).filter(gate).filter((l, i, all) => !(l.fromOurQuote && all.some(o => !o.fromOurQuote && o.origin.city.toLowerCase() === l.origin.city.toLowerCase() && o.dest.city.toLowerCase() === l.dest.city.toLowerCase()))); // our own quote lines, when the customer's request is in the thread too
+    }).filter(gate).filter(l => l.status === 'covered' || !chatReply).filter((l, i, all) => !(l.fromOurQuote && all.some(o => !o.fromOurQuote && o.origin.city.toLowerCase() === l.origin.city.toLowerCase() && o.dest.city.toLowerCase() === l.dest.city.toLowerCase()))); // our own quote lines, when the customer's request is in the thread too
   }
   // dry van loads are posted on DAT only, never Truckstop
   function vanNoTs(load) { return !!load && ['van', 'boxtruck'].includes(load.equipment); } // dry vans and straight box trucks post on DAT only (never Truckstop)
@@ -1912,6 +1956,7 @@ var SP = (function () {
       const F = FIX_FIELDS[r.field]; if (!F) return;
       if (profile && profile.noLearnEq && (r.field === 'equipment' || r.field === 'length')) return; // Vallen: its 53' dry van, never one past load's trailer
       const cur = F.get(load);
+      if (r.other != null && (r.field === 'origin' || r.field === 'dest') && fxNorm(FIX_FIELDS[r.field === 'origin' ? 'dest' : 'origin'].get(load)) !== fxNorm(r.other)) return; // a city fixed with the ▾: only on that same lane
       if (fxNorm(cur) !== fxNorm(r.from) || fxNorm(cur) === fxNorm(r.to)) return;
       if ((r.field === 'datCommodity' || r.field === 'tsCommodity') && profile && profile.defaultDatCommodity && (!r.from || (r.n || 1) < 2)) return; // one-off commodity edits stay one-off
       if (r.field === 'weight' || r.field === 'length') { if (!r.from) { /* "blank -> X" is a customer default */ } else return; } // per-load numbers: only fill blanks
@@ -1966,7 +2011,7 @@ var SP = (function () {
         }
         p.fixes = p.fixes.slice(-60); if (store.fixes.length > 200) store.fixes.splice(0, store.fixes.length - 200);
       }
-      if (final.targetRate && final.rate != null && final.rate !== '') p.rateOffset = Number(final.targetRate) - Number(final.rate);
+      if (final.targetRate && final.rate != null && final.rate !== '' && Number(final.targetRate) - Number(final.rate) > 0) p.rateOffset = Number(final.targetRate) - Number(final.rate);
       p.posts = (p.posts || 0) + 1;
       p.lastPost = new Date().toISOString();
       store.profiles[email] = p;
@@ -2069,6 +2114,8 @@ var SP = (function () {
     else { base = ts || dat; src = ts ? 'Truckstop' : 'DAT'; }
     const { profile } = findProfile(store, L.sender);
     let margin = profile && profile.quoteMargin != null ? profile.quoteMargin : profile && profile.quotePct != null ? Math.round((base || 0) / (1 - profile.quotePct / 100) - (base || 0)) : (S.marginType === 'percent' ? Math.round((base || 0) / (1 - S.margin / 100) - (base || 0)) : S.margin);
+    // always a margin: a learned margin of $0 or less (a price typed under the market) never becomes the quote; the default margin is used instead
+    if (!(margin > 0)) margin = S.marginType === 'percent' ? Math.round((base || 0) / (1 - (S.margin || 12) / 100) - (base || 0)) : (S.margin > 0 ? S.margin : 200);
     const round = n => S.roundTo ? Math.round(n / S.roundTo) * S.roundTo : Math.round(n);
     const k = laneKey(L.sender, L);
     const last = (store.quotes || []).find(q => q.key === k && Date.now() - new Date(q.at) < 45 * 864e5);
@@ -2090,7 +2137,8 @@ var SP = (function () {
       const p = st.profiles[e] || (st.profiles[e] = { email: e, name: (L.sender && L.sender.name) || '', lockEquipment: true, posts: 0 });
       // a partial sent at 70% of the full quote (NewTechWood): the margin is on the FULL price, so undo the 70% first
       const pct = fp && fp.partialHotshotPct && L.partial && (L.equipment === 'hotshot' || fp.blendQuote) ? fp.partialHotshotPct : null;
-      p.quoteMargin = pct ? Math.round(quote * 100 / pct - base) : quote - base;
+      const mg = pct ? Math.round(quote * 100 / pct - base) : quote - base;
+      if (mg > 0) p.quoteMargin = mg; // a price at or under the market isn't a margin to repeat
     }
     await save({ quotes: st.quotes, profiles: st.profiles });
   }
@@ -2191,6 +2239,19 @@ var SP = (function () {
     p.fixes = (p.fixes || []).filter(r => r.field !== 'equipment'); // an older trailer correction (e.g. a reefer picked by mistake) doesn't come back
     await save({ profiles: st.profiles });
   }
+  // the ▾ under a city: "St Joseph, MI" read as the pickup was really "Oxnard, CA". Fixed for this customer on this lane from now on
+  async function saveLocationFix(sender, field, fromStr, otherStr, to) {
+    if (!to || !/^(origin|dest)$/.test(field)) return;
+    const st = await getAll();
+    const { profile } = findProfile(st, sender);
+    const pk = (profile && profile.email) || senderKey(sender); if (!pk) return;
+    const p = st.profiles[pk] || (st.profiles[pk] = { email: pk, name: (sender && sender.name) || '', company: '', lockEquipment: false, posts: 0 });
+    const toStr = `${to.city}, ${to.state}`;
+    p.fixes = (p.fixes || []).filter(r => !(r.field === field && fxNorm(r.from) === fxNorm(fromStr) && fxNorm(r.other) === fxNorm(otherStr)));
+    if (fxNorm(fromStr) !== fxNorm(toStr)) p.fixes.push({ field, from: fromStr, other: otherStr, to: toStr, zip: to.zip || '', n: 1, at: Date.now() });
+    p.fixes = p.fixes.slice(-60);
+    await save({ profiles: st.profiles });
+  }
   // a quote for a customer SPOTR has no trailer for yet: remember the trailer it used (same as their first post would), so the next email starts with it
   async function rememberEquipment(L) {
     if (!L || !L.equipment) return;
@@ -2220,7 +2281,7 @@ var SP = (function () {
 
   return {
     EQUIPMENT, OPTIONS, DEFAULT_SETTINGS, SEED_PROFILES, EDITION: ED,
-    parseEmail, sprinterEmail, noteMiss, addContact, saveFacility, saveCustomerEquipment, rememberEquipment, parseCityState, loadFp, findPost, postLocs, carrierScore, ignoreSender, computeQuote, saveQuote, quoteText, quoteListText, firstName, coverageNote, rememberCoveredRefs, reopenCovered, rememberQuadBook, plainCity, placeVariants, STATE_NAMES, senderFromText, learn, rememberCovered, teachStatus, getAll, save, addHistory, findProfile, eqName, vanNoTs,
+    parseEmail, sprinterEmail, noteMiss, addContact, saveFacility, saveCustomerEquipment, saveLocationFix, rememberEquipment, parseCityState, loadFp, findPost, postLocs, carrierScore, ignoreSender, computeQuote, saveQuote, quoteText, quoteListText, firstName, coverageNote, rememberCoveredRefs, reopenCovered, rememberQuadBook, plainCity, placeVariants, STATE_NAMES, senderFromText, learn, rememberCovered, teachStatus, getAll, save, addHistory, findProfile, eqName, vanNoTs,
     fmt: { mdyyyy, mdyy, to12h, money, lbs, ascii, isoDate, fromIso, esc },
     _t: { findLanes, parseBlock, tokens, detectEquipment, stopsText }
   };

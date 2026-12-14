@@ -62,6 +62,10 @@ var SPUI = (function () {
   .eqwrap{position:relative;display:inline-block}
   select.eqchg{position:absolute;left:50%;top:100%;transform:translate(-50%,-5px);width:18px;height:14px;line-height:13px;font-size:13px;padding:0;margin:0;border:0;outline:0;background:transparent;color:inherit;opacity:.6;appearance:none;-webkit-appearance:none;text-align:center;text-align-last:center;cursor:pointer}
   select.eqchg:hover,select.eqchg:focus{opacity:.9}
+  .citywrap{position:relative;display:inline-block}
+  button.citychg{position:absolute;left:50%;top:100%;transform:translate(-50%,-5px);width:18px;height:14px;line-height:13px;font-size:13px;padding:0;margin:0;border:0;outline:0;background:transparent;color:inherit;opacity:.6;cursor:pointer;min-width:0;box-shadow:none}
+  button.citychg:hover,button.citychg:focus{opacity:.9;background:transparent}
+  input.cityin{font:inherit;width:150px;padding:1px 4px;border:1px solid currentColor;border-radius:4px;background:transparent;color:inherit}
   .need select.eqpick{font:12px Segoe UI,Arial;border:1px solid #f3a77c;border-radius:4px;padding:1px 4px;margin-left:4px;max-width:150px}
   .lane .lbl{font-size:10px;font-weight:700;color:#c2410c;background:#ffe8dc;border-radius:4px;padding:1px 5px;letter-spacing:.3px}
   .qp{width:100%}
@@ -174,6 +178,8 @@ var SPUI = (function () {
   `;
 
   const locStr = l => l.state ? `${l.city}, ${l.state}` : l.city;
+  // a city with a small ▾ under it: fix a pickup/delivery SPOTR read wrong (Oxnard, CA read as St Joseph, MI)
+  const cityHtml = (L, i, k) => `<span class="citywrap" data-cw="${i}:${k}">${esc(locStr(L[k]))}<button type="button" class="citychg" data-citychg="${i}:${k}" title="Wrong ${k === 'origin' ? 'pickup' : 'delivery'} city? Fix it: SPOTR remembers it for this customer's lane" aria-label="Fix city">▾</button></span>`;
   const kLbs = w => w ? (w >= 1000 ? Math.round(w / 100) / 10 + 'k' : w + ' lbs') : '';
 
   function summary(store, L) {
@@ -235,7 +241,7 @@ var SPUI = (function () {
         <div class="list" ${isOpen ? '' : 'hidden'}>
         ${open.map(({ L, i }) => `
           <div class="row tap" data-i="${i}" title="Click to get rates for this lane">
-            <span class="lane">${L.ref ? '#' + esc(L.ref) + ' ' : ''}${esc(locStr(L.origin))} → ${esc(locStr(L.dest))} <span class="mi" data-mi="${i}">${L.miles ? '· ' + esc(L.miles.toLocaleString()) + ' mi' : ''}</span></span>
+            <span class="lane">${L.ref ? '#' + esc(L.ref) + ' ' : ''}${cityHtml(L, i, 'origin')} → ${cityHtml(L, i, 'dest')} <span class="mi" data-mi="${i}">${L.miles ? '· ' + esc(L.miles.toLocaleString()) + ' mi' : ''}</span></span>
             ${L.origin.facility && !L.origin.state ? `<span class="need">Where is ${esc(L.origin.facility)}? <input class="fac" data-fac="${i}" placeholder="City, ST" size="14"> <button class="ghost" data-facgo="${i}">Save</button></span>` : ''}
             <span class="meta">${summary(store, L)}</span>
             <span class="sp">${L.sprinterAsk && (!SP.EDITION.cowork || ((store.settings || {}).sprinterContact || {}).email) ? `<button class="ghost" data-sprint="${i}" title="Email ${esc(((store.settings || {}).sprinterContact || {}).first || 'Mason')} at Fox Carriers for a sprinter van rate: subject and message filled in, you hit Send">Sprinter ✉</button>` : ''}${((p && p.quoteOnly) || (L.quoteRequest && !(p && p.postQuotes) && !L.smartRead)) && !(p && p.postSingle && (open.length === 1 || !open.some(x => x.L.quoteRequest))) ? `<button data-quote="${i}" title="Get market rates and draft a quote">Quote</button>` : `<button class="ghost" data-quote="${i}" title="Get market rates and draft a quote">Quote</button><button data-post="${i}">Spot Post</button>`}</span>
@@ -352,6 +358,31 @@ var SPUI = (function () {
         mount(host, ctx);
       });
     });
+    root.querySelectorAll('[data-citychg]').forEach(b => {
+      b.addEventListener('click', ev => {
+        ev.stopPropagation(); ev.preventDefault();
+        const [ii, k] = b.dataset.citychg.split(':'); const L = loads[+ii]; const wrap = b.parentElement; if (!L || !wrap) return;
+        const was = locStr(L[k]);
+        wrap.innerHTML = `<input class="cityin" value="${esc(was)}" placeholder="City, ST" title="City, ST (ZIP optional). Enter to save, Esc to cancel">`;
+        const inp = wrap.querySelector('input'); let done = false;
+        ['click', 'mousedown', 'keyup', 'keypress'].forEach(e => inp.addEventListener(e, x => x.stopPropagation()));
+        const finish = async ok => {
+          if (done) return; done = true;
+          const v = SP.parseCityState(inp.value.replace(/\s*,\s*/, ', ').replace(/,\s*([A-Za-z]{2})\s*,?\s*(\d{5})$/, ', $1 $2'));
+          if (!ok || !v || `${v.city}, ${v.state}` === was && (!v.zip || v.zip === L[k].zip)) { mount(host, ctx); return; }
+          const other = k === 'origin' ? 'dest' : 'origin';
+          await SP.saveLocationFix(L.sender || sender, k, L[k].state ? `${L[k].city}, ${L[k].state}` : '', L[other] && L[other].state ? `${L[other].city}, ${L[other].state}` : '', v);
+          L[k] = { city: v.city, state: v.state, zip: v.zip || '' }; L.miles = null;
+          (L.autoFixed = L.autoFixed || []).push(`${k === 'origin' ? 'Pickup' : 'Delivery'}: ${was} → ${v.city}, ${v.state}`);
+          if (host._quotes) host._quotes = {}; // re-quote on the right lane
+          UI_REOPEN = { key: L.key, at: Date.now() }; host._expanded = true;
+          mount(host, ctx);
+        };
+        inp.addEventListener('keydown', x => { x.stopPropagation(); if (x.key === 'Enter') { x.preventDefault(); finish(true); } else if (x.key === 'Escape') finish(false); });
+        inp.addEventListener('blur', () => finish(true));
+        inp.focus(); inp.select();
+      });
+    });
     // a city the email gave without its state ("pickup in Peotone"): look the state up
     open.forEach(({ L }) => ['origin', 'dest'].forEach(k => {
       const l = L[k]; if (l.state || l.facility || l._asked) return; l._asked = true;
@@ -372,6 +403,7 @@ var SPUI = (function () {
       ev.stopPropagation();
       const L = loads[+b.dataset.sprint]; const m = SP.sprinterEmail(store, L);
       const base = /outlook\.office365\.com$/.test(location.hostname) ? 'https://outlook.office365.com' : /outlook\.cloud\.microsoft$/.test(location.hostname) ? 'https://outlook.cloud.microsoft' : 'https://outlook.office.com';
+      try { chrome.storage.local.set({ sprintFont: { at: Date.now(), subject: m.subject } }); } catch (e) {} // the compose window sets the message in Aptos 12
       window.open(`${base}/mail/deeplink/compose?to=${encodeURIComponent(m.to)}&subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`, '_blank', 'popup,width=900,height=760');
       const st = root.querySelector(`[data-status="${b.dataset.sprint}"]`); if (st) st.textContent = `Email to ${m.to} opened: "${m.subject}". Review it and hit Send.`;
     }));
