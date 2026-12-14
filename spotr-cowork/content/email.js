@@ -5,6 +5,29 @@
   const isGmail = location.hostname === 'mail.google.com';
   const EMAIL_RE = /[\w.+'-]+@[\w-]+(?:\.[\w-]+)+/;
   let store = null;
+  // the Sprinter ✉ email (Outlook compose window SPOTR just opened): the message in Aptos 12, like Collin's own emails
+  if (!isGmail && /\/mail\/deeplink\/compose/i.test(location.pathname)) {
+    try { chrome.storage.local.get('sprintFont').then(({ sprintFont: sf }) => {
+      if (!sf || Date.now() - sf.at > 90000) return;
+      const FONT = 'font-family:Aptos,Aptos_EmbeddedFont,Aptos_MSFontService,Calibri,Helvetica,sans-serif;font-size:12pt;color:rgb(0,0,0)';
+      let tries = 0;
+      const tick = () => {
+        if (++tries > 60) return;
+        const ed = [...document.querySelectorAll('div[contenteditable="true"][role="textbox"], div[contenteditable="true"][aria-label*="essage body" i], div[contenteditable="true"][aria-label*="orps du message" i]')].find(e => /what you can do/i.test(e.innerText || ''));
+        if (!ed) { setTimeout(tick, 500); return; }
+        setTimeout(() => {
+          if (ed.querySelector('[data-spotr-font]')) return;
+          const w = document.createElement('div'); w.setAttribute('data-spotr-font', '1'); w.setAttribute('style', FONT);
+          while (ed.firstChild) w.appendChild(ed.firstChild);
+          w.querySelectorAll('div,p,span,font').forEach(n => { if (n.closest('#Signature, [id*="ignature"]')) return; n.style.fontFamily = ''; n.style.fontSize = ''; if (n.tagName === 'FONT') { n.removeAttribute('face'); n.removeAttribute('size'); } });
+          ed.appendChild(w);
+          ed.dispatchEvent(new InputEvent('input', { bubbles: true }));
+          chrome.storage.local.remove('sprintFont');
+        }, 900); // after Outlook adds the signature
+      };
+      tick();
+    }).catch(() => {}); } catch (e) {}
+  }
   // after an update, clear bars left by the previous version
   document.querySelectorAll('fide-spot-post').forEach(e => e.remove());
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
