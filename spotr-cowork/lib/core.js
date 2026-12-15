@@ -1532,7 +1532,7 @@ var SP = (function () {
         if (tw) parts.weight = Math.round(Number(tw[1].replace(/,/g, '')));
         else { // "TOTAL OF 2660#" / "Total: 2,660 lbs" or, with no total, every piece's weight added up ("1 CRATE @ 72 X 54 X 22" / "576#" …)
           const tt = topPart.match(/\btotal(?:\s+(?:of|is|=|weight|wt))?\s*:?\s*\**\s*([\d,]{3,7})\s*\**\s*(?:#|lbs?\b|pounds)/i);
-          const pcs = topPart.split('\n').map(x => x.trim().match(/^\**\s*([\d,]{2,6})\s*(?:#|lbs?\.?|pounds)\s*\**$/i)).filter(Boolean).map(m => Number(m[1].replace(/,/g, '')));
+          const pcs = topPart.split('\n').map(x => x.trim().match(/^\**\s*([\d,]{2,6})\s*(?:#|lbs?\.?|pounds)\s*\**(?:\s+(?!.*\b(?:each|per|ea)\b)[^\d\n]{0,40})?$/i)).filter(Boolean).map(m => Number(m[1].replace(/,/g, '')));
           if (tt) parts.weight = Number(tt[1].replace(/,/g, ''));
           else if (pcs.length > 1 && (topPart.match(/\b\d+\s*(?:crates?|skids?|pallets?|pcs?|pieces?|boxes|bundles?)\b/gi) || []).length >= pcs.length) parts.weight = pcs.reduce((a, b) => a + b, 0);
         }
