@@ -162,8 +162,8 @@ var SP = (function () {
     },
     '@ntlifts.com': { // Tim Byl (New Tec / NT Lifts, Sioux Center IA): "New Tec Load List" with the loads in an attached PDF (Origin | Destination | Load Size | Weight | Trailer Type | Rate)
       email: '@ntlifts.com', name: 'NT Lifts', company: 'New Tec (NT Lifts)', postQuotes: true, readPdf: true, contacts: ['Tim Byl'],
-      equipment: 'flatbed', lockEquipment: false, length: 48, datCommodity: 'Material Handling Equipment', tsCommodity: 'Machinery Used or Reconditioned', contactBy: 'email', force: ['readPdf', 'datCommodity', 'contactBy'], // lifts and construction equipment (Tim, 11/19); DAT: your email only, no phone (12/14)
-      posts: 0, seeded: true, seedVer: 3
+      equipment: 'flatbed', lockEquipment: false, length: 48, datCommodity: 'Material Handling Equipment', tsCommodity: 'Machinery Used or Reconditioned', contactBy: 'email', rateOffset: 150, force: ['readPdf', 'datCommodity', 'contactBy', 'rateOffset'], // lifts and construction equipment (Tim, 11/19); DAT: your email only, no phone (12/14)
+      posts: 0, seeded: true, seedVer: 4
     },
     '@srinc.us.com': { // Dalpat Singh / Ravi S (Sigma Recycling Inc): "Bloomington MN to Anderson IN / 53"FT - 44K" + "1 Load pick-up Tuesday 12/01 and delivery Wednesday 12/02 @ 12PM"
       email: '@srinc.us.com', name: 'Sigma Recycling', company: 'Sigma Recycling Inc', postQuotes: true, subjectLoads: true, contacts: ['Dalpat Singh', 'Ravi S'],
