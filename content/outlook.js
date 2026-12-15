@@ -216,7 +216,9 @@
       pick.onchange = () => { if (pick.value === 'new') { load = null; render(); openEditor(true); return; } load = pick.value === '' ? null : m.ranked[Number(pick.value)].load; host._load = load; render(); };
     }
     const nb = $('[data-new]'); if (nb) nb.onclick = () => openEditor(true);
-    if (!m.best && !host._synced) $('[data-st]').textContent = 'Checking DAT, Truckstop and Salesforce for this lane…';
+    const twoLoads = !m.best && m.ranked.length > 1 && m.ranked[1].s >= 85;
+    if (twoLoads) $('[data-st]').textContent = `You have ${m.ranked.filter(r => r.s >= 85).length} loads on this lane: pick the one they're asking about (weight / rate in the list).`;
+    else if (!m.best && !host._synced) $('[data-st]').textContent = 'Checking DAT, Truckstop and Salesforce for this lane…';
     const barEl = $('.bar'), ck = ctx.conv || inq.subject || '';
     const setClosed = c => { barEl.classList.toggle('closed', c); $('[data-chev]').textContent = c ? '▸ show' : '▾ hide'; if (ck) { if (c) CLOSED.add(ck); else CLOSED.delete(ck); } };
     setClosed(CLOSED.has(ck));
