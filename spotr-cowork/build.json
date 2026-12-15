@@ -1,5 +1,5 @@
 {
- "version": "1.44.15",
+ "version": "1.44.16",
  "files": {
   "offscreen.html": 235,
   "popup.html": 5843,
@@ -15,7 +15,7 @@
   "content/email.js": 40291,
   "content/dat-main.js": 4180,
   "content/hatfield.js": 9434,
-  "lib/boards.js": 57568,
+  "lib/boards.js": 58901,
   "lib/edition.js": 251,
   "lib/core.js": 217974,
   "lib/citygeo.js": 770731,

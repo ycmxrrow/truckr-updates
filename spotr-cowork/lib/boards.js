@@ -547,6 +547,17 @@ const BOARDS = (() => {
       });
       if (!j.pagination || pg >= j.pagination.totalPages) break;
     }
+    // 1.44.16: Truckstop's list only has id numbers for the trailer and commodity: add their names, so BIDR and TRUCKR can show (and repost) them
+    try {
+      const [eqList, comList] = await Promise.all([tsList('/domaindata/v1/equipment', t.token).catch(() => []), tsList('/domaindata/v2/commodity', t.token).catch(() => [])]);
+      out.forEach(l => {
+        const eid = (l.equipmentAttributes && l.equipmentAttributes.equipmentTypeId) || l.equipmentTypeId; const e = eid != null ? eqList.find(x => String(x.id) === String(eid)) : null;
+        if (e && !(l.equipment && (l.equipment.code || l.equipment.description))) { l.equipment = { id: e.id, code: e.code || '', description: e.description || e.definition || e.name || '' }; l.equipmentCode = l.equipment.code; l.equipmentDescription = l.equipment.description; }
+        if (l.equipmentAttributes && l.equipmentAttributes.transportationModeId === 4 && !l.loadSize) l.loadSize = 'Partial';
+        const c = l.commodityId != null ? comList.find(x => String(x.id) === String(l.commodityId)) : null;
+        if (c && !(l.commodity && l.commodity.description)) { l.commodity = { id: c.id, description: c.definition || c.description || c.name || '' }; l.commodityDescription = l.commodity.description; }
+      });
+    } catch (e) { /* names are extra; the list still works */ }
     return { ok: true, loads: out };
   }
   // 1.44.14: DAT's own Refresh (the way DAT One does it, learned the first time you click Refresh there), then DAT's posting service
