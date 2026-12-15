@@ -1,5 +1,5 @@
 {
- "version": "1.44.14",
+ "version": "1.44.15",
  "files": {
   "offscreen.html": 235,
   "popup.html": 5843,
@@ -10,12 +10,12 @@
   "README.txt": 2999,
   "offscreen.js": 7053,
   "background.js": 98963,
-  "content/poster.js": 108837,
+  "content/poster.js": 109081,
   "content/quadblu.js": 1217,
   "content/email.js": 40291,
-  "content/dat-main.js": 3971,
+  "content/dat-main.js": 4180,
   "content/hatfield.js": 9434,
-  "lib/boards.js": 57251,
+  "lib/boards.js": 57568,
   "lib/edition.js": 251,
   "lib/core.js": 217974,
   "lib/citygeo.js": 770731,

@@ -17,7 +17,7 @@
   const who = u => { const m = String(u || '').match(/identity\.api\.dat\.com\/account\/v1\/users\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i); if (m) { user = m[1]; window.postMessage({ spotrDatUser: m[1] }, location.origin); } };
   const oo = XMLHttpRequest.prototype.open, oh = XMLHttpRequest.prototype.setRequestHeader;
   // 1.44.14: when you click Refresh on DAT One, remember exactly how DAT refreshes a post, so BIDR in CLOSR can send the same refresh
-  const sawRefresh = (m, u, b) => { try { m = String(m || 'GET').toUpperCase(); const body = typeof b === 'string' ? b : ''; if (m === 'GET' || !isApi(u) || !/refresh/i.test(u + ' ' + body) || body.length > 20000) return; window.postMessage({ spotrDatRefresh: { method: m, url: String(u), body } }, location.origin); } catch (e) {} };
+  const sawRefresh = (m, u, b) => { try { m = String(m || 'GET').toUpperCase(); const body = typeof b === 'string' ? b : ''; if (m === 'GET' || !isApi(u) || !/refresh/i.test(u + ' ' + body) || body.length > 20000) return; if (/oauth|\/token|identity\.|\/auth|login|session|refresh_token|grant_type/i.test(u + ' ' + body) || !/posting|shipment|load|graphql/i.test(u)) return;   /* 1.44.15: never a sign-in refresh, only a post's */ window.postMessage({ spotrDatRefresh: { method: m, url: String(u), body } }, location.origin); } catch (e) {} };
   const os0 = XMLHttpRequest.prototype.send;
   XMLHttpRequest.prototype.send = function (b) { sawRefresh(this.__spotrM, this.__spotrU, b); return os0.apply(this, arguments); };
   XMLHttpRequest.prototype.open = function (m, u) { this.__spotrU = String(u); this.__spotrM = m; if (isApi(this.__spotrU)) who(u); return oo.apply(this, arguments); };

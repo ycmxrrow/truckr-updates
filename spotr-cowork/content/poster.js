@@ -691,6 +691,7 @@ var quadTripOf = load => { const t = String((load && load.tripId) || '').replace
   });
   // 1.44.14: DAT One's own Refresh call, saved with the post's ids swapped for placeholders (BIDR replays it for any post)
   async function learnRefresh(rec) {
+    if (/oauth|\/token|identity\.|\/auth|login|session|refresh_token|grant_type/i.test(rec.url + ' ' + (rec.body || '')) || !/posting|shipment|load|graphql/i.test(rec.url)) return;   /* 1.44.15: a sign-in token refresh is not a post refresh */
     const idLike = v => typeof v === 'string' && /^[A-Za-z0-9_-]{8,}$/.test(v) && /\d/.test(v) && !/^(true|false|null)$/i.test(v);
     const toks = new Set(); String(rec.url).split(/[/?&=#]/).filter(idLike).forEach(t => toks.add(t));
     let body = null; try { body = rec.body ? JSON.parse(rec.body) : null; } catch (e) { body = null; }

@@ -553,6 +553,7 @@ const BOARDS = (() => {
   async function datRefresh(m) {
     const [pid, sid] = String(m.id || '').split('@'); if (!pid) return { ok: false, error: 'no id' };
     let T = null; try { T = (await chrome.storage.local.get('datRefreshTpl')).datRefreshTpl; } catch (e) { T = null; }
+    if (T && (/oauth|\/token|identity\.|\/auth|login|session|refresh_token|grant_type/i.test(T.url + ' ' + (T.body || '')) || !/posting|shipment|load|graphql/i.test(T.url))) { T = null; try { await chrome.storage.local.remove('datRefreshTpl'); } catch (e) {} }   /* 1.44.15: forget a sign-in call saved by mistake */
     if (T && T.url && !(/\{\{SID\}\}/.test(T.url + T.body) && !sid)) {
       const fill = s => String(s || '').split('{{PID}}').join(pid).split('{{SID}}').join(sid || '');
       const tok = await datToken(); if (!tok) { const e = new Error('stale'); e.code = 'stale'; throw e; }
