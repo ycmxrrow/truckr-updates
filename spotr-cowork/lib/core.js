@@ -124,6 +124,10 @@ var SP = (function () {
       equipment: 'van', lockEquipment: true, smallVan: true, // small (1-2 pallets, light) = sprinter van size: post as a partial van
       posts: 0, seeded: true, seedVer: 1
     },
+    '@bluebladesteel.com': { // Elena (Blue Blade Steel): "Please quote… Pick up zip-42101 / Deliver zip-07033 / Full truck (dryvan only)" — palletized steel coils, straps (Collin, 12/15)
+      email: '@bluebladesteel.com', name: 'Blue Blade Steel', company: 'Blue Blade Steel', postQuotes: true, contacts: ['Elena'],
+      equipment: 'van', lockEquipment: true, length: 53, posts: 0, seeded: true, seedVer: 1
+    },
     'notifications@freightview.com': { // Freightview TMS "Spot quote request" emails (Homelike Flooring): Equipment / Hauling / Pick up / Deliver at blocks, quoted in their portal
       email: 'notifications@freightview.com', name: 'Homelike Flooring (Freightview)', company: 'Homelike Flooring', postQuotes: true, exactSender: true,
       equipment: 'van', lockEquipment: false, noLearnEq: true, length: 53, defaultDatCommodity: 'Flooring', posts: 0, seeded: true, seedVer: 1
@@ -874,6 +878,8 @@ var SP = (function () {
   const FREIGHT_WORDS = /\b(?:truck|trucks|load|loads|flatbed|flat\s*bed|flat|van|dry\s*van|reefer|step\s*deck|stepdeck|sd|rgn|lowboy|hot\s*shot|hotshot|conestoga|power\s*only|ltl|ftl|tl|partial|pallets?|skids?|lbs?|pounds|#\s*\d|tarps?|straps|pick\s*-?\s*up|picks|deliver\w*|ship\w*|freight|lane|miles|rate|quote|price|pricing|charge|origin|destination|consignee|shipper)\b/gi;
   const SIGN_CUT = /^\s*(?:thanks?(?: you)?|thx|regards|best(?: regards)?|sincerely|cheers|respectfully|kind regards|warm regards|sent from my)\b[\s,.!]*$|^\s*(?:truck entrance(?: address)?|do not use)\s*:?/i;
   const SIGNOFF = /^\s*(?:thanks?(?: you)?|thx|regards|best(?: regards)?|sincerely|cheers|respectfully|kind regards|warm regards|sent from my|--\s*$|_{3,})\b/i;
+  // "Hey there / Thanks for the call. / Please quote…": a thank-you at the top of the email opens it, it doesn't sign it off
+  const isSignoff = (ls, i) => i > 0 && SIGNOFF.test(ls[i]) && !(/^\s*(?:thanks?|thank\s+you)\s+(?:so\s+much\s+)?for\b/i.test(ls[i]) && ls.slice(0, i).filter(x => x.trim()).length <= 2 && ls.slice(i + 1).filter(x => x.trim()).length >= 2);
   const NOT_CITY = new Set('can could would will you we i please quote rate price pricing need needs a an the flatbed flat van reefer truck load loads step deck hotshot hot shot conestoga lbs going headed heading delivering deliver delivers delivery team expedited partial dedicated ltl ftl tl dry rgn lowboy power only box sprinter cargo trailer trailers flatbeds vans trucks rates quotes pick picks picking up ship ships shipping out of from to into in at for on by of and or with our my your this that it is be thursday friday monday tuesday wednesday saturday sunday tomorrow today next week ready get send give me us what how much hi hello hey good morning afternoon looking also'.split(' '));
   const STATE_FULL_RE = new RegExp('(' + Object.keys(STATE_NAMES).sort((a, b) => b.length - a.length).join('|') + ')', 'i');
   function smartCity(words, st) {
@@ -924,7 +930,7 @@ var SP = (function () {
   function findFreeLane(clean, subj) {
     // the new part only, down to the sign-off
     let top = clean.split(/\n\s*(?:-{2,}\s*original message|From:\s*\S.*\n\s*(?:Sent|Date):|On .{4,80}wrote:)/i)[0];
-    const ls = top.split('\n'); const cut = ls.findIndex((l, i) => i > 0 && SIGNOFF.test(l)); if (cut > 0) top = ls.slice(0, cut).join('\n');
+    const ls = top.split('\n'); const cut = ls.findIndex((l, i) => isSignoff(ls, i)); if (cut > 0) top = ls.slice(0, cut).join('\n');
     const body = (subj ? subj + '\n' : '') + top;
     const fw = (body.match(FREIGHT_WORDS) || []).length;
     if (fw < 2) return [];
@@ -1292,6 +1298,7 @@ var SP = (function () {
       .replace(/^[^\n]*\b(?:originated from outside (?:of )?(?:the|your|our) organi[sz]ation|external (?:email|sender)\b[^\n]*(?:caution|links|attachments)|caution:\s*external)[^\n]*$/gim, ''); // Outlook's "CAUTION: This email originated from outside…" banner is not part of the load
     // a state written out ("SALT LAKE CITY, UTAH", "Dallas, Texas 75201", "Erie Pennsylvania -"): read it as its 2-letter code so no lane is missed
     clean = clean.replace(STATE_LONG_RE, (m, sep, name, tail) => sep + STATE_NAMES[name.toLowerCase().replace(/\s+/g, ' ')] + tail);
+    clean = clean.replace(/\bzip(?:\s*code)?\s*[-:#=]?\s*(\d{5})(?!\d)/gi, '$1'); // "Pick up zip-42101" / "Deliver zip: 07033": just the ZIP
     // "Kansas City Kansas, 66155" -> "Kansas City, KS 66155"; "River Falls, WI. 54022" -> "River Falls, WI 54022"
     clean = clean.replace(STATE_ZIP_RE, (m, pre, name, zip) => `${pre}, ${STATE_NAMES[name.toLowerCase().replace(/\s+/g, ' ')]} ${zip}`)
       .replace(/,\s*([A-Z]{2})\.\s*(\d{5})\b/g, (m, st, z) => STATE_CODES.includes(st) ? `, ${st} ${z}` : m);
@@ -1422,7 +1429,7 @@ var SP = (function () {
     // a reply in the thread that's just conversation ("10-4 thank you!", "Yessir, conestoga will work", "can you tell me the ETA?"): no load bar,
     // the lane is only in the subject and the older emails it quotes. (A "covered" reply still takes loads down.)
     const chatReply = /^\s*(?:re|aw|sv)\s*:/i.test(subj) && !(prof0 && (prof0.subjectLoads || prof0.terse)) && (() => {
-      const nl = topPart.split('\n'); const cut = nl.findIndex((l, i) => i > 0 && SIGNOFF.test(l)); const top = (cut > 0 ? nl.slice(0, cut) : nl).join('\n');
+      const nl = topPart.split('\n'); const cut = nl.findIndex((l, i) => isSignoff(nl, i)); const top = (cut > 0 ? nl.slice(0, cut) : nl).join('\n');
       if (LANE_RE.test(top) || findPlaces(top).length) return false;
       if (/\b\d{1,2}\/\d{1,2}\b|\$\s?\d|\b\d[\d,]*\s*(?:k\b|lbs?\b|#|pounds)|\b(?:quote|rate|price|pick\s*-?\s*up|deliver|load|truck|pallet|skid|crate)s?\b[^.\n?]{0,40}\b(?:for|on|from|to|at)\b[^.\n?]{0,25}\d/i.test(top)) return false;
       return true;
