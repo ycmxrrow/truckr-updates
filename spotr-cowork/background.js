@@ -1158,7 +1158,7 @@ async function closrBridgeLoop() {
       try { const r = await fetch(CLOSR_BR + '/bridge/next?tool=spotr&wait=20&v=' + chrome.runtime.getManifest().version, { cache: 'no-store', signal: ctl.signal }); if (!r.ok) throw new Error('bridge'); j = await r.json(); }
       catch (e) { clearTimeout(to); await new Promise(res => setTimeout(res, 5000)); continue; }   // CLOSR not open: try again shortly
       clearTimeout(to);
-      if (j && j.job) { closrBrBeat = Date.now(); await closrBridgeJob(j.job); }
+      if (j && j.job) { closrBrBeat = Date.now(); if ((j.job.msg || {}).action === 'boards') closrBridgeJob(j.job).catch(() => {}); else await closrBridgeJob(j.job); }   /* 1.44.12: BIDR's board read runs beside EMAILR's requests, never in front of them */
     }
   } finally { if (gen === closrBrGen) closrBrRunning = false; }
 }
