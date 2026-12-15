@@ -687,7 +687,20 @@ var quadTripOf = load => { const t = String((load && load.tripId) || '').replace
     if (e.source !== window || !e.data) return;
     if (e.data.spotrDatToken) datTok = e.data.spotrDatToken;
     if (e.data.spotrDatUser) chrome.storage.local.set({ datUser: e.data.spotrDatUser }).catch(() => {});
+    if (e.data.spotrDatRefresh) learnRefresh(e.data.spotrDatRefresh).catch(() => {});
   });
+  // 1.44.14: DAT One's own Refresh call, saved with the post's ids swapped for placeholders (BIDR replays it for any post)
+  async function learnRefresh(rec) {
+    const idLike = v => typeof v === 'string' && /^[A-Za-z0-9_-]{8,}$/.test(v) && /\d/.test(v) && !/^(true|false|null)$/i.test(v);
+    const toks = new Set(); String(rec.url).split(/[/?&=#]/).filter(idLike).forEach(t => toks.add(t));
+    let body = null; try { body = rec.body ? JSON.parse(rec.body) : null; } catch (e) { body = null; }
+    (function walk(x, k, n) { if (n > 6 || x == null) return; if (typeof x === 'string') { if (idLike(x) && /id|posting|shipment|load/i.test(k || '')) toks.add(x); return; } if (typeof x === 'object') Object.entries(x).forEach(([kk, v]) => walk(v, Array.isArray(x) ? k : kk, n + 1)); })(body, '', 0);
+    if (toks.size !== 1) return;   // only a single post's refresh is a safe pattern to copy
+    const tok = [...toks][0]; let kind = 'PID';
+    try { const r = await fetch(DAT_API + '/shipment/v1/shipmentListingItems?pageSize=50&page=1&orderBy=desc(history.serviced.when)', { headers: { Authorization: datTok, Accept: 'application/json' } }); const j = await r.json(); const arr = Array.isArray(j) ? j : (j && (j.data || j.items)) || []; if (arr.some(it => it.shipmentId === tok)) kind = 'SID'; } catch (e) { /* posting id is the usual one */ }
+    const fill = s => String(s || '').split(tok).join('{{' + kind + '}}');
+    await chrome.storage.local.set({ datRefreshTpl: { method: rec.method, url: fill(rec.url), body: fill(rec.body), at: new Date().toISOString() } });
+  }
   async function datToken() {
     if (!datTok) window.postMessage({ spotrDatAsk: 1 }, location.origin);
     await waitFor(() => datTok, 15000, 200);

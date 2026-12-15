@@ -16,14 +16,18 @@
   };
   const who = u => { const m = String(u || '').match(/identity\.api\.dat\.com\/account\/v1\/users\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i); if (m) { user = m[1]; window.postMessage({ spotrDatUser: m[1] }, location.origin); } };
   const oo = XMLHttpRequest.prototype.open, oh = XMLHttpRequest.prototype.setRequestHeader;
-  XMLHttpRequest.prototype.open = function (m, u) { this.__spotrU = String(u); if (isApi(this.__spotrU)) who(u); return oo.apply(this, arguments); };
+  // 1.44.14: when you click Refresh on DAT One, remember exactly how DAT refreshes a post, so BIDR in CLOSR can send the same refresh
+  const sawRefresh = (m, u, b) => { try { m = String(m || 'GET').toUpperCase(); const body = typeof b === 'string' ? b : ''; if (m === 'GET' || !isApi(u) || !/refresh/i.test(u + ' ' + body) || body.length > 20000) return; window.postMessage({ spotrDatRefresh: { method: m, url: String(u), body } }, location.origin); } catch (e) {} };
+  const os0 = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (b) { sawRefresh(this.__spotrM, this.__spotrU, b); return os0.apply(this, arguments); };
+  XMLHttpRequest.prototype.open = function (m, u) { this.__spotrU = String(u); this.__spotrM = m; if (isApi(this.__spotrU)) who(u); return oo.apply(this, arguments); };
   XMLHttpRequest.prototype.setRequestHeader = function (k, v) { if (/^authorization$/i.test(k) && isApi(this.__spotrU)) keep(v); return oh.apply(this, arguments); };
   const of = window.fetch;
   window.fetch = function (u, o) {
     try {
       const url = String((u && u.url) || u); const h = (o && o.headers) || (u && u.headers);
       const a = h && (typeof h.get === 'function' ? h.get('Authorization') : (Array.isArray(h) ? (h.find(x => /^authorization$/i.test(x[0])) || [])[1] : (h.Authorization || h.authorization)));
-      if (isApi(url)) { keep(a); who(url); }
+      if (isApi(url)) { keep(a); who(url); sawRefresh((o && o.method) || (u && u.method), url, o && o.body); }
     } catch (e) { /* never break DAT */ }
     return of.apply(this, arguments);
   };

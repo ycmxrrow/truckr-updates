@@ -549,12 +549,33 @@ const BOARDS = (() => {
     }
     return { ok: true, loads: out };
   }
-  async function datListMine() {
+  // 1.44.14: DAT's own Refresh (the way DAT One does it, learned the first time you click Refresh there), then DAT's posting service
+  async function datRefresh(m) {
+    const [pid, sid] = String(m.id || '').split('@'); if (!pid) return { ok: false, error: 'no id' };
+    let T = null; try { T = (await chrome.storage.local.get('datRefreshTpl')).datRefreshTpl; } catch (e) { T = null; }
+    if (T && T.url && !(/\{\{SID\}\}/.test(T.url + T.body) && !sid)) {
+      const fill = s => String(s || '').split('{{PID}}').join(pid).split('{{SID}}').join(sid || '');
+      const tok = await datToken(); if (!tok) { const e = new Error('stale'); e.code = 'stale'; throw e; }
+      const r = await fetch(fill(T.url), { method: T.method || 'POST', headers: Object.assign({ Authorization: tok, Accept: 'application/json' }, T.body ? { 'Content-Type': 'application/json' } : {}), body: T.body ? fill(T.body) : undefined });
+      if (r.status === 401) { datTok = ''; const e = new Error('stale'); e.code = 'stale'; throw e; }
+      if (r.ok) return { ok: true, refreshed: true, how: 'dat' };
+    }
+    for (const [p, meth] of [[`/posting/v2/loads/${pid}/refresh`, 'POST'], [`/posting/v2/loads/${pid}/refresh`, 'PUT']]) {
+      try { await datApi(p, meth, {}); return { ok: true, refreshed: true, how: 'api' }; } catch (e) { if (e.code === 'stale') throw e; }
+    }
+    return { ok: false, error: 'no-refresh' };
+  }
+  async function datRepost(m) {   // an unposted DAT shipment back on the board, same shipment
+    const [pid0, sid] = String(m.id || '').split('@');
+    if (pid0) { try { await datApi(`/posting/v2/loads/${pid0}`, 'PATCH', { exposure: { isExposed: true } }); return { ok: true, reposted: 1 }; } catch (e) { if (e.code === 'stale') throw e; } }
+    return { ok: false, error: 'no-repost' };
+  }
+  async function datListMine(opt) {
     const out = [];
     for (let pg = 1; pg <= 3; pg++) {
       const list = await datApi(`/shipment/v1/shipmentListingItems?pageSize=50&page=${pg}&orderBy=desc(history.serviced.when)`);
       const arr = Array.isArray(list) ? list : (list && (list.data || list.items)) || [];
-      arr.forEach(it => { if (it.postingId && /^POSTED/i.test(it.status || '')) out.push(it); });
+      arr.forEach(it => { if (it.postingId && (/^POSTED/i.test(it.status || '') || (opt && opt.unposted && /^UNPOSTED/i.test(it.status || '')))) out.push(it); });   /* BIDR also lists your unposted shipments, the way DAT's My Shipments does */
       if (arr.length < 50) break;
     }
     // the full shipment (hours, weight, length, commodity, comments) when DAT gives it; the list item alone otherwise
@@ -595,7 +616,9 @@ const BOARDS = (() => {
       remove: wrap(datRemove),
       quote: wrap(datApiQuote),
       rateview: wrap(datRateView),
-      list: wrap(datListMine)
+      list: wrap(datListMine),
+      refresh: wrap(datRefresh),
+      repost: wrap(datRepost)
     }
   };
 })();

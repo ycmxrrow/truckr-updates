@@ -1032,7 +1032,7 @@ async function truckrLoads(msg) {
         for (let attempt = 0; attempt < 2; attempt++) {
           const t = await boardToken(site, attempt > 0, msg.live === 'light');
           if (!t || !t.ok) { out.live[site] = { ok: false, error: (t && t.error) || 'not signed in' }; return; }
-          const r = await Promise.race([BOARDS[site].list(null, { store: st, tsJwt: t.jwt, datTok: t.tok, datUser: t.user }), sleep(25000).then(() => ({ ok: false, error: 'timeout' }))]);
+          const r = await Promise.race([BOARDS[site].list(msg.unposted && site === 'dat' ? { unposted: true } : null, { store: st, tsJwt: t.jwt, datTok: t.tok, datUser: t.user }), sleep(25000).then(() => ({ ok: false, error: 'timeout' }))]);
           if (r && r.error === 'stale') { await forgetToken(site); if (await staleSeen(site, t)) { out.live[site] = { ok: false, error: 'in use on your other computer' }; return; } if (msg.live === 'light') { out.live[site] = { ok: false, error: 'sign-in expired' }; return; } continue; }
           out.live[site] = r; return;
         }
@@ -1206,8 +1206,13 @@ async function closrBridgeJob(job) {
         if (ch) await SP.save({ history: hist });
       }
       out = Object.assign({ site }, r || { ok: false, error: 'no response' });
+    } else if (m.action === 'refresh' || m.action === 'repost') {   // 1.44.14: BIDR's Refresh / Repost on a DAT post, the way DAT One does it
+      HERE_UNTIL = Date.now() + 3 * 60000;
+      const r = await Promise.race([apiJob('dat', m.action, { id: m.id || '' }), sleep(45000).then(() => ({ ok: false, error: 'timeout' }))]).catch(e => ({ ok: false, error: e.message }));
+      out = Object.assign({ site: 'dat' }, r || { ok: false, error: 'no response' });
+      if (out.error === 'login' || out.error === 'stale') out.error = 'DAT wants you to sign in';
     } else if (m.action === 'boards') {   // 1.44.10: BIDR (inside CLOSR) reads your live DAT + Truckstop posts and SPOTR's recent posts. Read-only
-      out = await truckrLoads({ live: m.live === 'full' ? 'full' : 'light' });
+      out = await truckrLoads({ live: m.live === 'full' ? 'full' : 'light', unposted: !!m.unposted });
     } else if (m.action === 'quote') {   // 1.43.2: EMAILR's Quote button: the same quick quote as Outlook, priced with your margins
       const st = await SP.getAll(); const L = Object.assign({}, m.load || {}); delete L.equipmentName; delete L.summary;
       if (!L.sender) L.sender = { name: m.from || '', email: String(m.addr || '').toLowerCase(), subject: m.subject || '' };
