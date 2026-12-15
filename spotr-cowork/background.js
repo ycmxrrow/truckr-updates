@@ -1193,6 +1193,19 @@ async function closrBridgeJob(job) {
         else out = { ok: true, message: skipped === rs.length && rs.length ? 'Already posted in the last 30 minutes' : 'Posted ' + (loads.length > 1 ? loads.length + ' loads ' : '') + 'to DAT and Truckstop' };
         out.results = rs.map(r => ({ skipped: r.skipped || '', sites: (r.sites || []).map(x => ({ site: x.site, ok: !!x.ok, posted: !!x.posted, postId: x.postId || '', error: x.error || x.postError || '', missed: x.missed || [] })) }));   /* 1.44.11: BIDR shows exactly what each board did */
       }
+    } else if (m.action === 'remove') {   // 1.44.13: BIDR's delete / unpost / edit: take one post down from DAT or Truckstop right now
+      const st = await SP.getAll(), S = st.settings; const site = m.site === 'truckstop' ? 'truckstop' : 'dat';
+      HERE_UNTIL = Date.now() + 3 * 60000;
+      let r = await boardJob(site, S.sites[site].url, { type: 'REMOVE', site, match: { id: m.id || '', o: m.o, d: m.d, at: m.at || '', strict: !!m.id, hard: !!m.hard } }, 60000).catch(e => ({ ok: false, error: e.message }));
+      if (r && r.error === 'stale') r = { ok: false, error: S.sites[site].label + ' wants you to sign in' };
+      if (r && r.error === 'timeout') r = { ok: false, error: S.sites[site].label + ' did not answer in time' };
+      if (r && r.ok && m.id) {   // SPOTR's own record of that post: taken down, so it never reposts or comes back
+        const hist = st.history || []; let ch = false; const want = String(m.id).split('@');
+        hist.forEach(h => { const have = String((h.ids || {})[site] || '').split('@'); if (h.removed || !have[0] || !(have[0] === want[0] || (have[1] && have[1] === want[1]))) return;
+          h.sites = (h.sites || []).map(x => x.site === site ? Object.assign({}, x, { posted: false }) : x); if (!h.sites.some(x => x.posted)) h.removed = { at: new Date().toISOString(), why: 'removed in BIDR' }; ch = true; });
+        if (ch) await SP.save({ history: hist });
+      }
+      out = Object.assign({ site }, r || { ok: false, error: 'no response' });
     } else if (m.action === 'boards') {   // 1.44.10: BIDR (inside CLOSR) reads your live DAT + Truckstop posts and SPOTR's recent posts. Read-only
       out = await truckrLoads({ live: m.live === 'full' ? 'full' : 'light' });
     } else if (m.action === 'quote') {   // 1.43.2: EMAILR's Quote button: the same quick quote as Outlook, priced with your margins

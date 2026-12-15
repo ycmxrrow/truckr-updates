@@ -319,7 +319,9 @@ const BOARDS = (() => {
     // DAT gives a load a new posting id every time it refreshes, so a saved id can be gone (404).
     // The shipment id never changes: use it (or the lane) to find the load's current posting.
     const [pid0, sid] = String(m.id || '').split('@');
-    const unpost = id => datApi(`/posting/v2/loads/${id}`, 'PATCH', { exposure: { isExposed: false } });
+    const unpost0 = id => datApi(`/posting/v2/loads/${id}`, 'PATCH', { exposure: { isExposed: false } });
+    // 1.44.13: BIDR's Delete takes the shipment off DAT completely; when DAT refuses the delete, it is unposted instead
+    const unpost = async id => { if (m.hard) { try { await datApi(`/posting/v2/loads/${id}`, 'DELETE'); return; } catch (e) { if (e.code === 'stale') throw e; } } return unpost0(id); };
     if (pid0) { try { await unpost(pid0); return { ok: true, removed: 1 }; } catch (e) { if (!/DAT 40[04]/.test(e.message)) throw e; } }
     const found = await datFindMine({ o: m.o, d: m.d, at: m.at, sid });
     const bySid = sid ? found.filter(x => x.shipmentId === sid) : [];

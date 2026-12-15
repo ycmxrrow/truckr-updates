@@ -1,5 +1,5 @@
 {
- "version": "1.44.12",
+ "version": "1.44.13",
  "files": {
   "offscreen.html": 235,
   "popup.html": 5843,
@@ -9,13 +9,13 @@
   "manifest.json": 3028,
   "README.txt": 2999,
   "offscreen.js": 7053,
-  "background.js": 96831,
+  "background.js": 98326,
   "content/poster.js": 107176,
   "content/quadblu.js": 1217,
   "content/email.js": 40291,
   "content/dat-main.js": 3239,
   "content/hatfield.js": 9434,
-  "lib/boards.js": 54932,
+  "lib/boards.js": 55240,
   "lib/edition.js": 251,
   "lib/core.js": 217974,
   "lib/citygeo.js": 770731,
