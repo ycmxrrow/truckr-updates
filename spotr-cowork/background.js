@@ -1191,6 +1191,7 @@ async function closrBridgeJob(job) {
         if (res && res.error) out = { ok: false, error: res.error };
         else if (bad.length) out = { ok: false, error: 'Not posted on ' + bad.join(', ') };
         else out = { ok: true, message: skipped === rs.length && rs.length ? 'Already posted in the last 30 minutes' : 'Posted ' + (loads.length > 1 ? loads.length + ' loads ' : '') + 'to DAT and Truckstop' };
+        out.results = rs.map(r => ({ skipped: r.skipped || '', sites: (r.sites || []).map(x => ({ site: x.site, ok: !!x.ok, posted: !!x.posted, postId: x.postId || '', error: x.error || x.postError || '', missed: x.missed || [] })) }));   /* 1.44.11: BIDR shows exactly what each board did */
       }
     } else if (m.action === 'boards') {   // 1.44.10: BIDR (inside CLOSR) reads your live DAT + Truckstop posts and SPOTR's recent posts. Read-only
       out = await truckrLoads({ live: m.live === 'full' ? 'full' : 'light' });
