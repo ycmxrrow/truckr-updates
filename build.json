@@ -1,5 +1,5 @@
 {
- "version": "1.1.26",
+ "version": "1.1.27",
  "files": {
   "offscreen.html": 113,
   "popup.html": 8463,
@@ -11,11 +11,11 @@
   "rules.json": 237,
   "update.js": 9103,
   "background.js": 34091,
-  "content/outlook.js": 30416,
+  "content/outlook.js": 31164,
   "content/dat-main.js": 3954,
   "content/board.js": 3577,
   "lib/boards.js": 5922,
-  "lib/truckr.js": 62009,
+  "lib/truckr.js": 62847,
   "content/ts-main.js": 1298
  }
 }
