@@ -338,6 +338,7 @@ async function spotPost(loads) {
     const at = new Date().toISOString();
     results.push({ loadId: load.id, sites: r, at });
     log('spot-post', { lane: `${load.origin.city}, ${load.origin.state} > ${load.dest.city}, ${load.dest.state}`, ms: Date.now() - t0, sites: r.map(x => ({ site: x.site, ok: x.ok, posted: x.posted, missed: x.missed, error: x.error || x.postError || '', page: x.page || '' })) });
+    closrEvent('posted', { lane: `${load.origin.city}, ${load.origin.state} > ${load.dest.city}, ${load.dest.state}`, sites: r.filter(x => x.posted).map(x => x.site) });   /* 1.44.10: BIDR in CLOSR refreshes the moment SPOTR posts */
     await SP.addHistory({
       at, key: load.key, ref: load.ref, mailAt: load.mailAt || null, tsAllStops: true, sender: load.sender && (load.sender.name || load.sender.email),
       senderEmail: ((load.sender && load.sender.email) || '').toLowerCase(), o: load.origin, d: load.dest,
@@ -1166,6 +1167,8 @@ function brView(L, st) {   // what EMAILR shows for review; SPOTR's own load sta
   let eq = ''; try { eq = SP.eqName(st.settings, L.equipment) || L.equipment || ''; } catch (e) { eq = L.equipment || ''; }
   return Object.assign({}, L, { equipmentName: eq, summary: [L.ref ? '#' + L.ref : '', brLoc(L.origin) + ' → ' + brLoc(L.dest), L.pickupDate || '', [eq, L.length ? L.length + ' ft' : ''].filter(Boolean).join(' ')].filter(Boolean).join(' · ') });
 }
+// 1.44.10: tells CLOSR (BIDR) right away when SPOTR posts, so the bid board updates without waiting for its next check. Never blocks posting
+function closrEvent(kind, data) { try { fetch(CLOSR_BR + '/bridge/event?tool=spotr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ kind, at: new Date().toISOString() }, data || {})) }).catch(() => {}); } catch (e) {} }
 async function closrBridgeJob(job) {
   let out; const m = job.msg || {};
   try {
@@ -1189,6 +1192,8 @@ async function closrBridgeJob(job) {
         else if (bad.length) out = { ok: false, error: 'Not posted on ' + bad.join(', ') };
         else out = { ok: true, message: skipped === rs.length && rs.length ? 'Already posted in the last 30 minutes' : 'Posted ' + (loads.length > 1 ? loads.length + ' loads ' : '') + 'to DAT and Truckstop' };
       }
+    } else if (m.action === 'boards') {   // 1.44.10: BIDR (inside CLOSR) reads your live DAT + Truckstop posts and SPOTR's recent posts. Read-only
+      out = await truckrLoads({ live: m.live === 'full' ? 'full' : 'light' });
     } else if (m.action === 'quote') {   // 1.43.2: EMAILR's Quote button: the same quick quote as Outlook, priced with your margins
       const st = await SP.getAll(); const L = Object.assign({}, m.load || {}); delete L.equipmentName; delete L.summary;
       if (!L.sender) L.sender = { name: m.from || '', email: String(m.addr || '').toLowerCase(), subject: m.subject || '' };

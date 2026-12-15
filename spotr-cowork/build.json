@@ -1,15 +1,15 @@
 {
- "version": "1.44.9",
+ "version": "1.44.10",
  "files": {
   "offscreen.html": 235,
   "popup.html": 5843,
   "options.html": 9944,
   "options.js": 24576,
   "popup.js": 5128,
-  "manifest.json": 3027,
+  "manifest.json": 3028,
   "README.txt": 2999,
   "offscreen.js": 7053,
-  "background.js": 95482,
+  "background.js": 96362,
   "content/poster.js": 107176,
   "content/quadblu.js": 1217,
   "content/email.js": 40291,
