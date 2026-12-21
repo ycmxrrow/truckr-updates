@@ -677,6 +677,15 @@ async function removeFromBoards(h, S, why, only) {
   log('take-down', { lane: h.lane, why, sites: out.map(x => ({ site: x.site, ok: x.ok, removed: x.removed, error: x.error || '' })) });
   return out;
 }
+// the red ✕ under a posted load: take it off that one board now
+async function removeSite({ at, key, site }) {
+  const st = await SP.getAll(); const S = st.settings;
+  const h = (st.history || []).find(x => x.at === at && x.key === key); if (!h) return { ok: false, error: 'post not found' };
+  const [r] = await removeFromBoards(h, S, 'manual', [site]);
+  if (!r) return { ok: false, error: 'not posted there' };
+  if (r.ok) await patchHistory(at, key, x => { const z = (x.sites || []).find(y => y.site === site); if (z) { z.pulled = true; z.pulledAt = new Date().toISOString(); } });
+  return r.ok ? { ok: true, removed: r.removed } : { ok: false, error: r.error || 'no response' };
+}
 async function patchHistory(at, key, fn) {
   const st = await SP.getAll();
   const h = st.history.find(x => x.at === at && x.key === key);
@@ -901,6 +910,7 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (msg.type === 'CITYSTATE') { cityState(msg.city).then(r => respond(r), e => respond({ error: e.message })); return true; }
   if (msg.type === 'MILES') { laneMiles(msg.origin, msg.dest).then(m => respond({ miles: m }), e => respond({ error: e.message })); return true; }
   if (msg.type === 'RATEVIEW') { rateView(msg.load).then(respond, e => respond({ ok: false, error: e.message })); return true; }
+  if (msg.type === 'REMOVE_SITE') { removeSite(msg).then(respond, e => respond({ ok: false, error: e.message })); return true; } // the red ✕ DAT / ✕ TS under a load
   if (msg.type === 'RETRY_SITE') { retrySite(msg).then(respond, e => respond({ error: e.message })); return true; }
   if (msg.type === 'SYNC') { sync(msg).then(respond, e => respond({ error: e.message })); return true; }
   if (msg.type === 'PDF_TEXT') { (async () => { await ensureOffscreen(); const r = await offMsg({ target: 'offscreen', type: 'PDF', b64: msg.b64 }); closeOffscreenSoon(); return r; })().then(respond, e => respond({ ok: false, error: e.message })); return true; }

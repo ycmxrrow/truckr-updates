@@ -1,5 +1,5 @@
 {
- "version": "1.44.18",
+ "version": "1.44.19",
  "files": {
   "offscreen.html": 235,
   "popup.html": 5843,
@@ -9,7 +9,7 @@
   "manifest.json": 3028,
   "README.txt": 2999,
   "offscreen.js": 7053,
-  "background.js": 100192,
+  "background.js": 101052,
   "content/poster.js": 109081,
   "content/quadblu.js": 1217,
   "content/email.js": 40291,
@@ -19,7 +19,7 @@
   "lib/edition.js": 251,
   "lib/core.js": 219361,
   "lib/citygeo.js": 770731,
-  "lib/ui.js": 63324,
+  "lib/ui.js": 65218,
   "lib/zips.js": 618547,
   "lib/tess/tesseract.min.js": 66695,
   "lib/tess/eng.traineddata.gz": 2952873,
