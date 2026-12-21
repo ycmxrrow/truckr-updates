@@ -140,7 +140,7 @@ var SP = (function () {
     },
     '@southshorecompanies.com': { // Kyle Plummer: "Pick up – St Joseph, MI / Delivery- West Chester Twn, OH 45069", truckloads
       email: '@southshorecompanies.com', name: 'Southshore Companies', company: 'Southshore Companies', postQuotes: true,
-      equipment: 'van', lockEquipment: true, length: 53, defaultWeight: 30000, defaultDatCommodity: 'Cardboard Boxes/Recycling materials', contacts: ['Kyle Plummer'], posts: 0, seeded: true, seedVer: 3
+      equipment: 'van', lockEquipment: true, length: 53, defaultWeight: 30000, defaultDatCommodity: 'Cardboard Boxes/Recycling materials', contacts: ['Kyle Plummer'], placeAlias: { 'st\\.?\\s*joe': 'St Joseph, MI 49085' }, force: ['placeAlias'], posts: 0, seeded: true, seedVer: 4 // "St Joe" = their St. Joseph, MI (12/21)
     },
     '@rogersfoam.com': { // Sharad Hulsoor: "Need a rate for this with loading tomorrow. / Coldwater MI 49036 to Morrisville PA 19067"
       email: '@rogersfoam.com', name: 'Rogers Foam', company: 'Rogers Foam Corporation', postQuotes: true,
@@ -340,7 +340,7 @@ var SP = (function () {
       const same = cszLine(m[1]); if (same) { dest = same; dLine = i; return; }
       // the block's City, ST ZIP line is the real address; a store name like "LOWE'S OF E. RUTHERFORD, NJ" above it is not
       let first = null, fl = -1;
-      for (let j = i + 1; j < Math.min(lines.length, i + 12); j++) { const c = cszLine(lines[j]); if (!c) continue; if (c.zip) { dest = c; dLine = j; break; } if (!first) { first = c; fl = j; } }
+      for (let j = i + 1; j < Math.min(lines.length, i + 12); j++) { if (/^\s*(?:pick\s*-?\s*up|p\/?u\b|origin|shipper|ship(?:ping)?\s*from)/i.test(lines[j]) || DEST_LBL.test(lines[j])) break; /* "Deliver next week 12/29" then "Pick up St Joe": the pickup's place isn't the delivery */ const c = cszLine(lines[j]); if (!c) continue; if (c.zip) { dest = c; dLine = j; break; } if (!first) { first = c; fl = j; } }
       if (!dest && first) { dest = Object.assign({}, first, { city: plainCity(first.city) }); dLine = fl; }
     });
     // origin: labeled block, or a table/inline "Shipper Name - City ST" (e.g. "Dixie Plywood - Charlotte NC")
@@ -1104,7 +1104,7 @@ var SP = (function () {
     if (m) out.pickupDate = parseDate(m[1], base);
     // "to be picked up in Peotone on 11/24" / "picking up Monday 11/24": the date a few words after
     if (!out.pickupDate && (m = block.match(new RegExp('\\bpick(?:ed|ing|s)?\\s*-?\\s*up\\b[^\\n.$]{0,40}?\\b(?:on|for|by)?\\s*' + DAYW + DT, 'i')))) out.pickupDate = parseDate(m[1], base);
-    m = block.match(new RegExp('(?:del\\w*|drop|due|deliver\\w*)\\s*(?:date)?\\s*[:\\-]?\\s*(?:on\\s*|by\\s*|before\\s*)?' + DAYW + DT, 'i'));
+    m = block.match(new RegExp('(?:del\\w*|drop|due|deliver\\w*)\\s*(?:date)?\\s*[:\\-]?\\s*(?:(?:next|this)\\s+week\\s*,?\\s*)?(?:on\\s*|by\\s*|before\\s*)?' + DAYW + DT, 'i')); // "Deliver next week 12/29"
     if (m) out.deliveryDate = parseDate(m[1], base);
     if (!out.deliveryDate && (m = block.match(/\bdeliver\w*\s+(?:on\s+|by\s+|before\s+)?(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/i))) { // "must deliver Thursday": the next one
       const want = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].indexOf(m[1].toLowerCase()); const d = new Date(base.getFullYear(), base.getMonth(), base.getDate());
@@ -1259,7 +1259,15 @@ var SP = (function () {
         d.setDate(d.getDate() + add);
         load.pickupDate = isoDate(d); parts.pickupDate = d;
         if (load.deliveryDate && load.deliveryDate < load.pickupDate) { const dd = new Date(d); dd.setDate(dd.getDate() + 1); load.deliveryDate = isoDate(dd); }
-      } else { const m2 = top.match(/\b(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\b/); if (m2) { const d = parseDate(m2[1], base); if (d) { load.pickupDate = isoDate(d); parts.pickupDate = d; } } }
+      } else {
+        const m2 = top.split('\n').filter(l => !/\b(?:del(?:iver\w*)?|drop(?:\s*off)?|due|arrive|eta)\b/i.test(l)).join('\n').match(/\b(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)\b/); // a date on a "Deliver next week 12/29" line is the delivery's
+        if (m2) { const d = parseDate(m2[1], base); if (d) { load.pickupDate = isoDate(d); parts.pickupDate = d; } }
+        else if (parts.deliveryDate) { // only a delivery date: pick up the business day before it (not before today)
+          const d = new Date(parts.deliveryDate); do { d.setDate(d.getDate() - 1); } while (offDay(d));
+          const t0 = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+          if (d >= t0 && load.pickupDate < isoDate(d)) load.pickupDate = isoDate(d);
+        }
+      }
     }
     if (!load.equipment) { // "48ft flat", "flat with tarps"
       const t = top.toLowerCase();
@@ -1298,6 +1306,10 @@ var SP = (function () {
       .replace(/^[^\n]*\b(?:originated from outside (?:of )?(?:the|your|our) organi[sz]ation|external (?:email|sender)\b[^\n]*(?:caution|links|attachments)|caution:\s*external)[^\n]*$/gim, ''); // Outlook's "CAUTION: This email originated from outside…" banner is not part of the load
     // a state written out ("SALT LAKE CITY, UTAH", "Dallas, Texas 75201", "Erie Pennsylvania -"): read it as its 2-letter code so no lane is missed
     clean = clean.replace(STATE_LONG_RE, (m, sep, name, tail) => sep + STATE_NAMES[name.toLowerCase().replace(/\s+/g, ' ')] + tail);
+    { // a customer's own name for a place ("Pick up St Joe" = Southshore's St. Joseph, MI)
+      const pa = (findProfile(store, sender).profile || {}).placeAlias;
+      if (pa) for (const [k, v] of Object.entries(pa)) clean = clean.replace(new RegExp('\\b' + k + '\\b(?!\\s*,?\\s*(?:[A-Z]{2}\\b|' + Object.keys(STATE_NAMES).join('|') + '))', 'gi'), v);
+    }
     clean = clean.replace(/\bzip(?:\s*code)?\s*[-:#=]?\s*(\d{5})(?!\d)/gi, '$1'); // "Pick up zip-42101" / "Deliver zip: 07033": just the ZIP
     // "Kansas City Kansas, 66155" -> "Kansas City, KS 66155"; "River Falls, WI. 54022" -> "River Falls, WI 54022"
     clean = clean.replace(STATE_ZIP_RE, (m, pre, name, zip) => `${pre}, ${STATE_NAMES[name.toLowerCase().replace(/\s+/g, ' ')]} ${zip}`)
@@ -1623,7 +1635,7 @@ var SP = (function () {
 
       // ---- dates
       // "TODAY 11AM- 2pm (LATEST)" / "FORT WORTH,TX – SALT LAKE CITY, UTAH   DELIVERY 12/4 8AM": the date after DELIVERY is the delivery, the day + hours on top are the pickup
-      let delAppt = topPart.match(/\b(?:delivery|deliver(?:ing|s)?|del|drop(?:\s*off)?)\b\s*(?:date\s*)?:?\s*(?:on\s+)?(?:(?:mon|tue|wed|thu|fri|sat|sun)\w*\.?,?\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s*(?:@|at|by|appt\.?|-)?\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?)?/i);
+      let delAppt = topPart.match(/\b(?:delivery|deliver(?:ing|s)?|del|drop(?:\s*off)?)\b\s*(?:date\s*)?:?\s*(?:(?:next|this)\s+week\s*,?\s*)?(?:on\s+)?(?:(?:mon|tue|wed|thu|fri|sat|sun)\w*\.?,?\s+)?(\d{1,2}\/\d{1,2}(?:\/\d{2,4})?)(?:\s*(?:@|at|by|appt\.?|-)?\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?)?/i);
       if (delAppt && !delAppt[2]) { // "Delivery Date: 12/9/25" with "Delivery Time: 10:00 AM" on its own line
         const dt = topPart.match(/\b(?:delivery|del|drop)\s*(?:time|appt|appointment)\s*:?\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?/i);
         if (dt) { delAppt = Object.assign([], delAppt); delAppt[2] = dt[1]; delAppt[3] = dt[2]; delAppt[4] = dt[3]; delAppt[0] = delAppt[0] + ' ' + dt[0]; }
