@@ -328,7 +328,7 @@
       if (!existing) body.parentElement.insertBefore(host, body);
       mount(host, { inq, m, body, load: m.best, conv });
       // nothing matched yet: your posts may have changed since the last sync — pull them once and look again
-      if (!m.best && !host._synced) { host._synced = true; chrome.runtime.sendMessage({ type: 'SYNC', mode: 'full' }).catch(() => {}); }
+      if (!m.best && !host._synced) { host._synced = true; chrome.runtime.sendMessage({ type: 'SYNC', mode: 'light' }).catch(() => {}); }
     }
   }
   let t = null;

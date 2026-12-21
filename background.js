@@ -23,11 +23,14 @@ async function cachedTok(site) { const { tok = {} } = await chrome.storage.sessi
 async function saveTok(site, v) { const { tok = {} } = await chrome.storage.session.get('tok'); tok[site] = v; await chrome.storage.session.set({ tok }); }
 async function forgetToken(site) { const { tok = {} } = await chrome.storage.session.get('tok'); delete tok[site]; await chrome.storage.session.set({ tok }); }
 async function fromTabs(site) {
-  for (const tb of (await chrome.tabs.query({})).filter(x => SITES[site].host.test(x.url || '') && !x.discarded)) {
+  const host = site === 'truckstop' ? /^https:\/\/(main|app)\.truckstop\.com\//i : SITES[site].host;
+  const open = (await chrome.tabs.query({})).filter(x => host.test(x.url || ''));
+  for (const tb of open.filter(x => !x.discarded)) {
     let r = null; try { r = await Promise.race([chrome.tabs.sendMessage(tb.id, { type: 'TRC_TOKEN', site }), sleep(16000).then(() => null)]); } catch (e) { r = null; }
+    if (!r) { try { await chrome.scripting.executeScript({ target: { tabId: tb.id }, files: ['content/board.js'] }); await sleep(600); r = await Promise.race([chrome.tabs.sendMessage(tb.id, { type: 'TRC_TOKEN', site }), sleep(10000).then(() => null)]); } catch (e) { r = null; } }   /* 1.1.29: the tab was open before TRUCKR loaded */
     if (r && (r.ok || r.error === 'login')) return r;
   }
-  return null;
+  return open.length ? { ok: false, error: 'tab', tabOpen: true } : null;
 }
 async function ensureOffscreen() {
   if (chrome.offscreen.hasDocument && await chrome.offscreen.hasDocument()) return;
@@ -57,7 +60,9 @@ async function boardToken(site, mode, force) {
     const S = (await getStore()).settings;
     let r = await fromTabs(site);
     const waiting = !!(await elseMap())[site] && force !== 'here';   /* in use on your other computer: don't take it back */
-    if (!(r && r.ok) && mode === 'full' && S.hiddenPage !== false && !(r && r.error === 'login') && !waiting) {
+    /* 1.1.29: with the board open in a tab, TRUCKR only reads that tab's sign-in. Loading the board out of sight beside it made two copies renew
+       the same sign-in at once, and DAT / Truckstop then signed you out everywhere */
+    if (!(r && r.ok) && mode === 'full' && S.hiddenPage !== false && !(r && (r.error === 'login' || r.tabOpen)) && !waiting) {
       try { await ensureOffscreen(); r = await offMsg({ target: 'truckrc-offscreen', type: 'TOKEN', site, url: SITES[site].url, timeout: 30000 }); }
       catch (e) { r = { ok: false, error: e.message }; }
       offMsg({ target: 'truckrc-offscreen', type: 'DROP', site }).catch(() => {});
@@ -214,7 +219,8 @@ async function sync(mode) {
       await chrome.storage.local.set({ book, bookAt: Date.now(), bookStatus: status, customers, boardSample: sample });
       if (mode === 'full') { lastFull = Date.now(); chrome.storage.session.set({ lastFull }).catch(() => {}); }
       // a quick check couldn't reach a board (its sign-in ran out): sign it back in right away with SPOTR's hidden page, no tab needed
-      else if (Object.entries(status.live).some(([k, v]) => !v.ok && !away[k] && !/elsewhere|other computer/i.test(v.error || ''))) fullSoon();   /* never to grab a board back from your other computer */
+      /* 1.1.29: a quick check that can't reach a board no longer signs it back in out of sight on its own (that kept signing you out of DAT / Truckstop).
+         It waits for a DAT / Truckstop tab, or for you to click Sync in TRUCKR */
       return { ok: true, n: book.length, status };
     }
     // SPOTR not reachable: Salesforce + the last book + your saved loads
@@ -361,10 +367,10 @@ chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'truckr-sync') return;
   const tabs = await chrome.tabs.query({ url: ['https://outlook.office.com/*', 'https://outlook.office365.com/*', 'https://outlook.cloud.microsoft/*', 'https://outlook.live.com/*'] });
   if (!tabs.length && Date.now() - closrUp > 2 * 60000) return; // nothing to answer without Outlook open (1.1.28: or CLOSR's EMAILR)
-  await sync(Date.now() - lastFull > 10 * 60000 ? 'full' : 'light');
+  await sync('light');   /* 1.1.29: the every-minute check never signs in on its own (it used to every 10 minutes, which signed you out of DAT / Truckstop) */
 });
 
-chrome.runtime.onStartup.addListener(() => { sync('full'); });
+chrome.runtime.onStartup.addListener(() => { sync('light'); });   /* 1.1.29: never signs in out of sight on its own */
 chrome.storage.session.get('lastFull').then(r => { if (r && r.lastFull) lastFull = r.lastFull; }).catch(() => {});
 
 // also sync on its own whenever Outlook, DAT One, Truckstop or Salesforce finishes loading in a tab,
@@ -386,7 +392,7 @@ chrome.runtime.onInstalled.addListener(async details => {
     const tabs = await chrome.tabs.query({ url: cs.matches });
     for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files: cs.js }).catch(() => {});
   }
-  sync('full');
+  sync('light');
 });
 chrome.storage.local.get('rules').then(({ rules }) => { if (rules) TR.setRules(rules); });
 

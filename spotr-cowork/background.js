@@ -141,9 +141,10 @@ async function boardToken(site, force, tabsOnly) {
   if (!force && t && (!t.exp || t.exp > Date.now() + 60000)) return t;
   if (tokWait[site]) return tokWait[site];
   if (tabsOnly) { // warming up: only borrow from a DAT / Truckstop tab you already have open, never load a board in the background
-    const host = site === 'dat' ? /^https:\/\/one\.dat\.com\//i : /^https:\/\/main\.truckstop\.com\//i;
+    const host = site === 'dat' ? /^https:\/\/one\.dat\.com\//i : /^https:\/\/(main|app)\.truckstop\.com\//i;
     for (const tb of (await chrome.tabs.query({})).filter(x => host.test(x.url || '') && !x.discarded)) {
       let r = null; try { r = await Promise.race([chrome.tabs.sendMessage(tb.id, { type: 'TOKEN', site }), sleep(5000).then(() => null)]); } catch (e) { r = null; }
+      if (!r) { try { await chrome.scripting.executeScript({ target: { tabId: tb.id }, files: ['lib/edition.js', 'lib/core.js', 'content/poster.js'] }); await sleep(600); r = await Promise.race([chrome.tabs.sendMessage(tb.id, { type: 'TOKEN', site }), sleep(8000).then(() => null)]); } catch (e) { r = null; } }   // 1.44.17: tab opened before SPOTR loaded
       if (r && r.ok) { const v = { ok: true, jwt: r.jwt, tok: r.tok, user: r.user, exp: r.exp || 0, at: Date.now() }; const { tok: cur = {} } = await chrome.storage.session.get('tok'); cur[site] = v; await chrome.storage.session.set({ tok: cur }); await setElse(site, false); return v; }
     }
     return { ok: false };
@@ -152,11 +153,19 @@ async function boardToken(site, force, tabsOnly) {
     const S = (await SP.getAll()).settings, url = S.sites[site].url, label = S.sites[site].label;
     let r = null;
     // 1) a DAT / Truckstop tab you already have open (instant, nothing loads)
-    const host = site === 'dat' ? /^https:\/\/one\.dat\.com\//i : /^https:\/\/main\.truckstop\.com\//i;
-    for (const tb of (await chrome.tabs.query({})).filter(x => host.test(x.url || '') && !x.discarded)) {
+    const host = site === 'dat' ? /^https:\/\/one\.dat\.com\//i : /^https:\/\/(main|app)\.truckstop\.com\//i;
+    const open = (await chrome.tabs.query({})).filter(x => host.test(x.url || ''));
+    for (const tb of open.filter(x => !x.discarded)) {
       try { r = await Promise.race([chrome.tabs.sendMessage(tb.id, { type: 'TOKEN', site }), sleep(20000).then(() => null)]); } catch (e) { r = null; }
+      if (!(r && r.ok)) { // 1.44.17: the tab was open before SPOTR (re)loaded, so nothing of SPOTR's is in it yet: put it in and ask again
+        try { await chrome.scripting.executeScript({ target: { tabId: tb.id }, files: ['lib/edition.js', 'lib/core.js', 'content/poster.js'] }); await sleep(600); r = await Promise.race([chrome.tabs.sendMessage(tb.id, { type: 'TOKEN', site }), sleep(15000).then(() => null)]); } catch (e) { r = r || null; }
+      }
       if (r && r.ok) break;
     }
+    // 1.44.17: DAT and Truckstop keep ONE sign-in that they renew on their own. Loading the board in SPOTR's hidden page while you
+    // have it open in a tab makes two copies renew the same sign-in at once, and the board then signs you out everywhere.
+    // So with a board tab open, SPOTR only ever reads that tab's sign-in, never loads its own.
+    if (!(r && r.ok) && open.length) { const why = r && r.error === 'login' ? `Sign in to ${label} in your Chrome tab, then try again.` : `SPOTR couldn't read ${label}'s sign-in from your open tab. Click into that ${label} tab once (or reload it), then try again.`; log('sign-in', { site, ok: false, error: 'tab open: ' + ((r && r.error) || 'no answer') }); return { ok: false, error: why, tabOpen: true }; }
     // 2) otherwise load the board in SPOTR's hidden page just long enough to read the sign-in
     //    (not while your other computer is using this board, unless you just clicked something here)
     const away = !(r && r.ok) && !byYou() && !!(await elseMap())[site];
@@ -289,12 +298,7 @@ async function warmNow() { // have the sign-ins ready so the first click is fast
     if (t && t.ok && (!t.exp || t.exp > Date.now() + 4 * 60000)) return;            // still good for a while
     const light = await boardToken(s.site, !!t, true).catch(() => null);             // a board tab you have open: instant
     if (light && light.ok) return;
-    if (S.hiddenPage === 'tabsOnly' || (warmBack[s.site] || 0) > Date.now()) return;
-    const t0 = Date.now(); const full = await boardToken(s.site, !!t).catch(() => null); // otherwise load it out of sight, once
-    // signed out, or the board handed back the same short-lived sign-in: don't keep reloading it (try again in 5 / 3 minutes)
-    if (!(full && full.ok)) warmBack[s.site] = Date.now() + 5 * 60000;
-    else if (full.exp && full.exp < Date.now() + 4 * 60000) warmBack[s.site] = Date.now() + 3 * 60000;
-    log('warm', { site: s.site, ok: !!(full && full.ok), ms: Date.now() - t0 });
+    // 1.44.17: warm-ups only borrow an open tab's sign-in; loading the board out of sight on its own kept signing you out of DAT / Truckstop
   }));
 }
 async function closeWorkerWindows() { // SPOTR's old minimized window isn't needed any more
@@ -639,7 +643,7 @@ async function retryWaiting(site) {
   const downs = st.history.filter(h => now - new Date(h.at) < 10 * 864e5 && h.removed && !h.replaced && (h.removed.sites || []).some(x => x.site === site && !x.ok && SIGN.test(x.error || '')));
   if (!wait.length && !downs.length) return;
   if (retryAt[site] && Date.now() - retryAt[site] < 90000) return; retryAt[site] = Date.now();
-  const t = await boardToken(site, false); if (!t || !t.ok) return;
+  const t = await boardToken(site, false, true); if (!t || !t.ok) return;   // 1.44.17: automatic retries never sign in on their own
   for (const h of wait) await retrySite({ site, at: h.at, key: h.key, load: h.load }).catch(() => null);
   for (const h of downs) {
     const S = (await SP.getAll()).settings;
