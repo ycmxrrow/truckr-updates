@@ -62,6 +62,11 @@ var SPUI = (function () {
   .eqwrap{position:relative;display:inline-block}
   select.eqchg{position:absolute;left:50%;top:100%;transform:translate(-50%,-5px);width:18px;height:14px;line-height:13px;font-size:13px;padding:0;margin:0;border:0;outline:0;background:transparent;color:inherit;opacity:.6;appearance:none;-webkit-appearance:none;text-align:center;text-align-last:center;cursor:pointer}
   select.eqchg:hover,select.eqchg:focus{opacity:.9}
+  .sp{position:relative}
+  .rmx{position:absolute;right:0;top:100%;display:flex;gap:6px;margin-top:2px}
+  button.rmb{background:transparent;border:0;padding:0 2px;margin:0;min-width:0;box-shadow:none;color:#d92d20;font-size:11px;font-weight:700;line-height:14px;cursor:pointer;opacity:.85}
+  button.rmb:hover{opacity:1;background:transparent;text-decoration:underline}
+  button.rmb:disabled{opacity:.4;cursor:default}
   .citywrap{position:relative;display:inline-block}
   button.citychg{position:absolute;left:50%;top:100%;transform:translate(-50%,-5px);width:18px;height:14px;line-height:13px;font-size:13px;padding:0;margin:0;border:0;outline:0;background:transparent;color:inherit;opacity:.6;cursor:pointer;min-width:0;box-shadow:none}
   button.citychg:hover,button.citychg:focus{opacity:.9;background:transparent}
@@ -216,6 +221,9 @@ var SPUI = (function () {
     // already up on the boards (from this email or an earlier copy of the same load)
     const postedH = L => (store.history || []).find(x => (x.key === L.key || (L.loadId && x.load && String(x.load.loadId || "") === String(L.loadId))) && !x.twin && !x.replaced && !x.removed && x.sites && x.sites.some(z => z.posted) && Date.now() - new Date(x.at) < 3 * 864e5);
     const unposted = open.filter(x => !postedH(x.L));
+    // small red ✕ DAT / ✕ TS under the buttons: take this load off that board (only where it's up)
+    const rmX = (L, i) => { const h = postedH(L); const up = h ? h.sites.filter(z => z.posted && !z.pulled).map(z => z.site) : [];
+      return up.length ? `<span class="rmx">${up.map(st => `<button class="rmb" data-rm="${i}:${st}" title="Take this load off ${st === 'dat' ? 'DAT' : 'Truckstop'}">✕ ${st === 'dat' ? 'DAT' : 'TS'}</button>`).join('')}</span>` : ''; };
     const takeDown = covered.filter(x => x.L.postedAt);
     const who = sender.name || (p && p.name) || sender.email || '';
 
@@ -235,7 +243,7 @@ var SPUI = (function () {
           ${!open.length ? '<span class="who">· All loads covered</span>' : ''}
           ${multi && open.length ? `<span class="count">${open.length} ${laneWord}${covered.length ? ` · ${covered.length} covered` : ''}</span>` : ''}
           ${multi && !isOpen ? `<span class="peek">${esc(open.slice(0, 2).map(x => `${x.L.origin.city} → ${x.L.dest.city}`).join(', '))}${open.length > 2 ? ', …' : ''}</span>` : ''}
-          <span class="sp">${open.length > 1 && (!(p && p.quoteOnly) || (p && p.postSingle)) && !open.some(x => x.L.quoteRequest) && unposted.length ? `<button data-all>${unposted.length === open.length ? `Post all ${open.length}` : `Post ${unposted.length} not posted`}</button>` : ''}${open.length > 1 && open.every(x => useRV(p, x.L)) && (open.some(x => x.L.quoteRequest) || (p && p.quoteOnly)) ? `<button class="ghost" data-qall>Quote all ${open.length}</button><button data-replyall ${ctx.onReply ? '' : 'hidden'}>Reply with quotes</button>` : ''}</span>
+          <span class="sp">${open.length > 1 && !open.some(x => x.L.quoteRequest) && unposted.length ? `<button data-all>${unposted.length === open.length ? `Post all ${open.length}` : `Post ${unposted.length} not posted`}</button>` : ''}${open.length > 1 && open.every(x => useRV(p, x.L)) && (open.some(x => x.L.quoteRequest) || (p && p.quoteOnly)) ? `<button class="ghost" data-qall>Quote all ${open.length}</button><button data-replyall ${ctx.onReply ? '' : 'hidden'}>Reply with quotes</button>` : ''}</span>
         </div>
         ${takeDown.map(({ L }) => takeDownLine(store, L)).join('')}
         <div class="list" ${isOpen ? '' : 'hidden'}>
@@ -244,7 +252,7 @@ var SPUI = (function () {
             <span class="lane">${L.ref ? '#' + esc(L.ref) + ' ' : ''}${cityHtml(L, i, 'origin')} → ${cityHtml(L, i, 'dest')} <span class="mi" data-mi="${i}">${L.miles ? '· ' + esc(L.miles.toLocaleString()) + ' mi' : ''}</span></span>
             ${L.origin.facility && !L.origin.state ? `<span class="need">Where is ${esc(L.origin.facility)}? <input class="fac" data-fac="${i}" placeholder="City, ST" size="14"> <button class="ghost" data-facgo="${i}">Save</button></span>` : ''}
             <span class="meta">${summary(store, L)}</span>
-            <span class="sp">${L.sprinterAsk && (!SP.EDITION.cowork || ((store.settings || {}).sprinterContact || {}).email) ? `<button class="ghost" data-sprint="${i}" title="Email ${esc(((store.settings || {}).sprinterContact || {}).first || 'Mason')} at Fox Carriers for a sprinter van rate: subject and message filled in, you hit Send">Sprinter ✉</button>` : ''}${((p && p.quoteOnly) || (L.quoteRequest && !(p && p.postQuotes) && !L.smartRead)) && !(p && p.postSingle && (open.length === 1 || !open.some(x => x.L.quoteRequest))) ? `<button data-quote="${i}" title="Get market rates and draft a quote">Quote</button>` : `<button class="ghost" data-quote="${i}" title="Get market rates and draft a quote">Quote</button><button data-post="${i}">Spot Post</button>`}</span>
+            <span class="sp">${L.sprinterAsk && (!SP.EDITION.cowork || ((store.settings || {}).sprinterContact || {}).email) ? `<button class="ghost" data-sprint="${i}" title="Email ${esc(((store.settings || {}).sprinterContact || {}).first || 'Mason')} at Fox Carriers for a sprinter van rate: subject and message filled in, you hit Send">Sprinter ✉</button>` : ''}${!(p && !p.ignore) && L.quoteRequest && !L.smartRead ? `<button data-quote="${i}" title="Get market rates and draft a quote">Quote</button>` : `<button class="ghost" data-quote="${i}" title="Get market rates and draft a quote">Quote</button><button data-post="${i}">Spot Post</button>`}${rmX(L, i)}</span>
             ${L.warnings.map(w => `<div class="warn">${esc(w)}</div>`).join('')}${(L.autoFixed || []).length ? `<div class="hint" title="SPOTR fixed this the way you corrected it before">✓ Auto-fixed: ${esc(L.autoFixed.join(' · '))}</div>` : ''}
             <div class="status" data-status="${i}"></div>
             <div class="qp" data-qp="${i}"></div>
@@ -358,6 +366,16 @@ var SPUI = (function () {
         mount(host, ctx);
       });
     });
+    root.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', async ev => {
+      ev.stopPropagation();
+      const [ii, site] = b.dataset.rm.split(':'); const L = loads[+ii]; const h = postedH(L); if (!h) return;
+      const name = site === 'dat' ? 'DAT' : 'Truckstop';
+      b.disabled = true; b.textContent = '…';
+      const st = root.querySelector(`[data-status="${ii}"]`);
+      let r; try { r = await chrome.runtime.sendMessage({ type: 'REMOVE_SITE', at: h.at, key: h.key, site }); } catch (e) { r = { ok: false, error: e.message }; }
+      if (r && r.ok) { const z = h.sites.find(x => x.site === site); if (z) z.pulled = true; b.remove(); if (st) renderBoards(st, h.sites.filter(x => !(x.site === 'truckstop' && SP.vanNoTs(h.load || L))), h.at, null); }
+      else { b.disabled = false; b.textContent = `✕ ${site === 'dat' ? 'DAT' : 'TS'}`; if (st) st.innerHTML = `<span class="bad">Couldn't take it off ${name}: ${esc((r && r.error) || 'no response')}</span>`; }
+    }));
     root.querySelectorAll('[data-citychg]').forEach(b => {
       b.addEventListener('click', ev => {
         ev.stopPropagation(); ev.preventDefault();
@@ -449,6 +467,7 @@ var SPUI = (function () {
   function renderBoards(el, sites, at, retry) {
     el.innerHTML = (at ? `<span class="hint">Posted ${esc(timeStr(at))}</span> ` : '') + sites.map(x => {
       const label = x.site === 'dat' ? 'DAT' : 'Truckstop';
+      if (x.pulled) return `<button class="board" data-board="${x.site}" title="You took this load off ${label}">– ${label} · removed</button>`;
       const good = x.ok && x.posted;
       const why = good ? ((x.missed || []).length ? 'Posted. Skipped: ' + x.missed.join(', ') : 'Posted. Click to open') : (x.postError || x.error || ('Missing: ' + (x.missed || []).join(', ')));
       if (!good && retry) return `<button class="board fail" data-retry="${x.site}" title="${esc(why)}">✗ ${label} · Post now</button><span class="bad why2">${esc(why)}</span>`;
