@@ -420,9 +420,16 @@ async function closrBridgeLoop() { if (closrBrRunning && Date.now() - closrBrBea
       try { const r = await fetch(CLOSR_BR + '/bridge/next?tool=truckr&wait=20&v=' + chrome.runtime.getManifest().version, { cache: 'no-store', signal: ctl.signal }); if (!r.ok) throw new Error('bridge'); closrUp = Date.now(); j = await r.json(); } catch (e) { clearTimeout(to); fails++; await new Promise(res => setTimeout(res, Math.min(5000, 250 * Math.pow(2, fails)))); continue; }
       clearTimeout(to); fails = 0; if (j && j.job) { closrBrBeat = Date.now(); const p = closrBridgeJob(j.job).catch(() => {}).then(() => closrJobs.delete(p)); closrJobs.add(p); } } } finally { if (gen === closrBrGen) closrBrRunning = false; } }
 let closrSync = null; const closrFresh = ms => { if (!closrSync) closrSync = sync('light').catch(() => {}).finally(() => { closrSync = null; }); return Promise.race([closrSync, sleep(ms)]); };   /* one check at a time, shared */
+/* 1.1.31: CLOSR's ZoomInfo buttons use the ZoomInfo page you already have open instead of adding another one. ZoomInfo addresses only. */
+async function openInTab(url) { let u; try { u = new URL(String(url || '')); } catch (e) { return { ok: false, error: 'That is not a web address.' }; } if (u.protocol !== 'https:' || u.hostname !== 'app.zoominfo.com') return { ok: false, error: 'Only ZoomInfo pages can be opened this way.' };
+  const tabs = (await chrome.tabs.query({ url: 'https://app.zoominfo.com/*' })).sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0)); let t = tabs[0], reused = !!t;
+  if (t) { const loaded = !t.discarded && t.status === 'complete'; await chrome.tabs.update(t.id, { url: u.href, active: true }); if (loaded) { await sleep(150); try { await chrome.tabs.reload(t.id); } catch (e) {} } }   /* ZoomInfo's address only changes after the #, so the page is told to load it */
+  else t = await chrome.tabs.create({ url: u.href, active: true });
+  try { await chrome.windows.update(t.windowId, { focused: true }); } catch (e) {} return { ok: true, reused }; }
 async function closrBridgeJob(job) { let out;
   try { let st = await chrome.storage.local.get(['book', 'bookAt', 'settings', 'customers', 'rules']); if (st.rules) TR.setRules(st.rules); const settings = Object.assign({}, TR.DEFAULTS, st.settings || {}); const m = job.msg || {};
-    if (m.action === 'hello') out = { ok: true, name: 'TRUCKR', version: chrome.runtime.getManifest().version, actions: ['hello', 'refresh', 'preview'], posts: (st.book || []).length, bookAt: st.bookAt || 0 };
+    if (m.action === 'hello') out = { ok: true, name: 'TRUCKR', version: chrome.runtime.getManifest().version, actions: ['hello', 'refresh', 'preview', 'open'], posts: (st.book || []).length, bookAt: st.bookAt || 0 };
+    else if (m.action === 'open') out = await openInTab(m.url);
     else if (m.action === 'refresh') { await closrFresh(20000); st = await chrome.storage.local.get(['book', 'bookAt']); out = { ok: true, posts: (st.book || []).length, bookAt: st.bookAt || 0 }; }
     else {
     const inq = TR.parseInquiry({ subject: m.subject || '', from: { email: m.addr || '', name: m.from || '' }, body: m.text || '' }, { customers: st.customers || [] });
