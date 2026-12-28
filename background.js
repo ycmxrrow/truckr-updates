@@ -1,12 +1,18 @@
-/* TRUCKR — background: keeps the load book (your live DAT + Truckstop posts) ready so carrier replies are instant. */
-importScripts('lib/truckr.js', 'lib/boards.js');
+/* TRUCKR Pro — background: keeps the load book (your live DAT + Truckstop posts) ready so carrier replies are instant. */
+importScripts('lib/truckr.js', 'lib/pro-data.js', 'lib/boards.js');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const RULES_URL = 'https://raw.githubusercontent.com/ycmxrrow/truckr-updates/main/rules.json';
 const GH_BUILD_URL = 'https://raw.githubusercontent.com/ycmxrrow/truckr-updates/main/build.json';
 
+/* 2.0.0: one change at a time per saved list. Two answers landing together used to read the same list and the second one wiped out the first
+   (both boards signing in at once, an edit saved while the posts were being read). */
+const locks = {};
+function lock(name, fn) { const p = (locks[name] || Promise.resolve()).then(() => fn()); locks[name] = p.catch(() => {}); return p; }
+const within = (p, ms, error) => Promise.race([Promise.resolve(p).catch(e => ({ ok: false, error: e.message })), sleep(ms).then(() => ({ ok: false, error }))]);
+async function getSettings() { const { settings } = await chrome.storage.local.get('settings'); return Object.assign({}, TR.DEFAULTS, ACCOUNT_DEFAULTS, settings || {}); }
 async function getStore() {
-  const s = await chrome.storage.local.get(['settings', 'manual', 'edits', 'book', 'bookAt', 'bookStatus', 'rules', 'spotrId', 'customers', 'lastLive', 'accounts']);
+  const s = await chrome.storage.local.get(['settings', 'manual', 'edits', 'book', 'bookAt', 'bookStatus', 'rules', 'spotrId', 'customers', 'accounts']);
   s.settings = Object.assign({}, TR.DEFAULTS, ACCOUNT_DEFAULTS, s.settings || {});
   s.manual = s.manual || {}; s.edits = s.edits || {}; s.book = s.book || []; s.customers = s.customers || [];
   return s;
@@ -16,12 +22,12 @@ async function getStore() {
 // tsOnlyMine off = also read teammates' posts on the shared Truckstop account (a load posted from another login, or
 // "Post As" you from someone else's, is still found); your own posts always win a tie.
 const ACCOUNT_DEFAULTS = { useDat: true, useTruckstop: true, useSalesforce: true, tsOnlyMine: false, hiddenPage: true, sfHost: '', sfTeam: true, myName: 'Collin Morrow', myEmail: 'collin@fidefreight.com' };
-async function setAccount(k, v) { const { accounts = {} } = await chrome.storage.local.get('accounts'); accounts[k] = Object.assign({}, accounts[k], v, { at: Date.now() }); await chrome.storage.local.set({ accounts }); return accounts; }
+function setAccount(k, v) { return lock('accounts', async () => { const { accounts = {} } = await chrome.storage.local.get('accounts'); accounts[k] = Object.assign({}, accounts[k], v, { at: Date.now() }); await chrome.storage.local.set({ accounts }); return accounts; }); }
 const SITES = { dat: { label: 'DAT One', url: 'https://one.dat.com/my-shipments', host: /^https:\/\/one\.dat\.com\//i }, truckstop: { label: 'Truckstop', url: 'https://main.truckstop.com/app/loads/my-loads', host: /^https:\/\/(main|app)\.truckstop\.com\//i } };
 const tokWait = {};
 async function cachedTok(site) { const { tok = {} } = await chrome.storage.session.get('tok'); const t = tok[site]; return t && (!t.exp || t.exp > Date.now() + 60000) ? t : null; }
-async function saveTok(site, v) { const { tok = {} } = await chrome.storage.session.get('tok'); tok[site] = v; await chrome.storage.session.set({ tok }); }
-async function forgetToken(site) { const { tok = {} } = await chrome.storage.session.get('tok'); delete tok[site]; await chrome.storage.session.set({ tok }); }
+function saveTok(site, v) { return lock('tok', async () => { const { tok = {} } = await chrome.storage.session.get('tok'); tok[site] = v; await chrome.storage.session.set({ tok }); }); }
+function forgetToken(site) { return lock('tok', async () => { const { tok = {} } = await chrome.storage.session.get('tok'); delete tok[site]; await chrome.storage.session.set({ tok }); }); }
 async function fromTabs(site) {
   const host = site === 'truckstop' ? /^https:\/\/(main|app)\.truckstop\.com\//i : SITES[site].host;
   const open = (await chrome.tabs.query({})).filter(x => host.test(x.url || ''));
@@ -46,18 +52,18 @@ async function offMsg(m) { for (let k = 0; k < 4; k++) { try { return await chro
 // one active DAT / Truckstop session per login: when your other computer takes over, TRUCKR waits instead of taking it back
 const ELSE_K = 'truckrElsewhere';
 async function elseMap() { try { return (await chrome.storage.local.get(ELSE_K))[ELSE_K] || {}; } catch (e) { return {}; } }
-async function setElse(site, on) { const m = await elseMap(); if (on) m[site] = Date.now(); else delete m[site]; try { await chrome.storage.local.set({[ELSE_K]: m}); } catch (e) {} }
+function setElse(site, on) { return lock('else', async () => { const m = await elseMap(); if (on) m[site] = Date.now(); else delete m[site]; try { await chrome.storage.local.set({[ELSE_K]: m}); } catch (e) {} }); }
 async function adopt(site, r) { await setElse(site, false);   /* you're using it on this computer */
   const v = { ok: true, jwt: r.jwt, tok: r.tok, user: r.user, exp: r.exp || 0, at: Date.now() };
   await saveTok(site, v);
-  try { const who = site === 'dat' ? await BOARDS.datWho(v.tok, v.user) : BOARDS.tsWho(v.jwt); await setAccount(site, { ok: true, error: '', who }); } catch (e) { await setAccount(site, { ok: true, error: '' }); }
+  try { const who = site === 'dat' ? await Promise.race([BOARDS.datWho(v.tok, v.user), sleep(8000).then(() => { throw new Error('slow'); })]) : BOARDS.tsWho(v.jwt); await setAccount(site, { ok: true, error: '', who }); } catch (e) { await setAccount(site, { ok: true, error: '' }); }
   return v;
 }
 async function boardToken(site, mode, force) {
   if (!force) { const c = await cachedTok(site); if (c) return c; }
   if (tokWait[site]) return tokWait[site];
   tokWait[site] = (async () => {
-    const S = (await getStore()).settings;
+    const S = await getSettings();
     let r = await fromTabs(site);
     const waiting = !!(await elseMap())[site] && force !== 'here';   /* in use on your other computer: don't take it back */
     /* 1.1.29: with the board open in a tab, TRUCKR only reads that tab's sign-in. Loading the board out of sight beside it made two copies renew
@@ -80,7 +86,7 @@ async function boardToken(site, mode, force) {
 }
 // TRUCKR's own read of a board (alongside SPOTR's): every post on your sign-in, with whose post it is
 async function boardLive(site, mode) {
-  const S = (await getStore()).settings;
+  const S = await getSettings();
   if ((site === 'dat' && S.useDat === false) || (site === 'truckstop' && S.useTruckstop === false)) return null;
   for (let attempt = 0; attempt < 2; attempt++) {
     const t = await boardToken(site, mode, attempt > 0);
@@ -105,34 +111,35 @@ function mergeLive(site, a, b) {
 }
 
 // ---------- SPOTR is the bridge to DAT + Truckstop (it already has your sign-ins) ----------
-async function spotrId(force) {
+/* 2.0.0: SPOTR is called "SPOTR Pro" now. Looked up by name every time (Pro first, never "SPOTR CoWork"), so a new copy of SPOTR is found by itself. */
+async function spotrIds() {
   const { spotrId: cached } = await chrome.storage.local.get('spotrId');
-  if (cached && !force) return cached;
-  try {
-    const all = await chrome.management.getAll();
-    const s = all.find(e => e.enabled && e.type === 'extension' && /^SPOTR$/i.test(e.name));
-    if (s) { await chrome.storage.local.set({ spotrId: s.id }); return s.id; }
-  } catch (e) { /* management not available */ }
-  return null;
+  let all; try { all = await chrome.management.getAll(); } catch (e) { return cached ? [{ id: cached, name: 'SPOTR', version: '' }] : []; }
+  const rank = e => (/pro$/i.test(e.name.trim()) ? 2 : 0) + (e.id === cached ? 1 : 0);
+  return all.filter(e => e.enabled && e.type === 'extension' && /^SPOTR( Pro)?$/i.test(String(e.name || '').trim())).sort((a, b) => rank(b) - rank(a)).map(e => ({ id: e.id, name: e.name, version: e.version }));
 }
+async function keepSpotrId(id) { const { spotrId: cached } = await chrome.storage.local.get('spotrId'); if (cached !== id) await chrome.storage.local.set({ spotrId: id }); }
+async function spotrId() { const [s] = await spotrIds(); if (!s) return null; await keepSpotrId(s.id); return s.id; }
+async function spotrInfo() { const [s] = await spotrIds(); return s ? { name: s.name, version: s.version } : null; }
 async function askSpotr(msg, timeout) {
-  let id = await spotrId(false);
-  for (let k = 0; k < 2; k++) {
-    if (!id) return { ok: false, error: 'SPOTR not found. Load SPOTR in Chrome (chrome://extensions) and make sure it is turned on.' };
+  const ids = await spotrIds(), OLD = 'SPOTR needs v1.37.5 or newer (click Check for updates in SPOTR)'; let error = 'SPOTR did not answer';
+  if (!ids.length) return { ok: false, error: 'SPOTR not found. Load SPOTR in Chrome (chrome://extensions) and make sure it is turned on.' };
+  for (const s of ids.length > 1 ? ids : [ids[0], ids[0]]) {
     try {
-      const r = await Promise.race([chrome.runtime.sendMessage(id, Object.assign({ app: 'TRUCKR' }, msg)), sleep(timeout || 40000).then(() => ({ ok: false, error: 'SPOTR took too long' }))]);
-      if (r) return r;
-      return { ok: false, error: 'SPOTR needs v1.37.5 or newer (click Check for updates in SPOTR)' };
-    } catch (e) { if (k === 0) { id = await spotrId(true); continue; } return { ok: false, error: /receiving end|not exist/i.test(e.message) ? 'SPOTR needs v1.37.5 or newer (click Check for updates in SPOTR)' : e.message }; }
+      const r = await Promise.race([chrome.runtime.sendMessage(s.id, Object.assign({ app: 'TRUCKR' }, msg)), sleep(timeout || 40000).then(() => ({ ok: false, error: 'SPOTR took too long' }))]);
+      if (r) { await keepSpotrId(s.id); return r; }
+      error = OLD;
+    } catch (e) { error = /receiving end|not exist/i.test(e.message) ? OLD : e.message; }
+    if (ids.length === 1) await sleep(400);   /* SPOTR may be starting up */
   }
-  return { ok: false, error: 'SPOTR did not answer' };
+  return { ok: false, error };
 }
 
 // ---------- Salesforce: your loads, straight from your normal Salesforce sign-in (read-only) ----------
 const SF_API = 'v60.0';
 async function sfSession() {
   const all = await chrome.cookies.getAll({ name: 'sid' }).catch(() => []);
-  const S = (await getStore()).settings;
+  const S = await getSettings();
   let c = all.filter(x => /\.my\.salesforce\.com$/i.test(x.domain) && x.value);
   const want = String(S.sfHost || '').toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   if (want) c = c.filter(x => x.domain.replace(/^\./, '').toLowerCase() === want);
@@ -141,17 +148,18 @@ async function sfSession() {
   if (!c.length) return null;
   return { host: c[0].domain.replace(/^\./, ''), sid: c[0].value };
 }
-async function sfGet(sess, path) {
-  const r = await fetch(`https://${sess.host}${path}`, { headers: { Authorization: 'Bearer ' + sess.sid, Accept: 'application/json' } });
+async function sfGet(sess, path, ms) {
+  const r = await fetch(`https://${sess.host}${path}`, { headers: { Authorization: 'Bearer ' + sess.sid, Accept: 'application/json' }, signal: AbortSignal.timeout(ms || 20000) });   /* 2.0.0: a Salesforce page that never answers can't freeze the sync */
   if (r.status === 401) { const e = new Error('Salesforce sign-in expired. Open Salesforce in a tab.'); e.code = 'login'; throw e; }
   if (!r.ok) throw new Error('Salesforce ' + r.status + ' ' + (await r.text()).slice(0, 160));
   return r.json();
 }
 const SF_FIELDS = 'Id, Name, rtms__Load_Status__c, Origin_City__c, Origin_State__c, Destination_City__c, Destination_State__c, rtms__Expected_Ship_Date2__c, rtms__Expected_Delivery_Date2__c, rtms__Total_Weight__c, Length__c, rtms__Linear_Feet__c, rtms__Cargo_Summary__c, rtms__Load_Posting_Description__c, rtms__Offer_Rate__c, rtms__Max_Pay_Amount__c, Equipment_Type_Read_Only__c, Partial_Load__c, rtms__Team__c, rtms__Hazardous_Materials__c, OD__c, rtms__Customer__r.Name, CreatedBy.Name, LastModifiedDate, (SELECT rtms__Number__c, rtms__City_Index__c, rtms__State_Index__c, rtms__Is_Pickup__c, rtms__Expected_Date__c, rtms__Shipping_Receiving_Hours__c, rtms__Appointment_Time__c FROM rtms__Stops__r ORDER BY rtms__Number__c)';
+const soqlText = s => String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 let sfMe = null;
 async function sfLoads() {
   const sess = await sfSession();
-  if ((await getStore()).settings.useSalesforce === false) return null;
+  if ((await getSettings()).useSalesforce === false) return null;
   if (!sess) { await setAccount('salesforce', { ok: false, error: 'not signed in' }); return { ok: false, error: 'Open Salesforce in a Chrome tab (signed in) so TRUCKR can read your loads' }; }
   try {
     if (!sfMe || sfMe.host !== sess.host || sfMe.sid !== sess.sid) {
@@ -171,10 +179,9 @@ async function sfLoads() {
 }
 // posts with no Salesforce load of yours: look for the load under anyone (built by a teammate, or you're not on it)
 async function sfTeam(lanes) {
-  if (!lanes.length || (await getStore()).settings.sfTeam === false) return null;
+  if (!lanes.length || (await getSettings()).sfTeam === false) return null;
   const sess = await sfSession(); if (!sess) return null;
-  const q1 = s => String(s || '').replace(/'/g, "\\'");
-  const conds = lanes.slice(0, 25).map(l => `(Origin_City__c = '${q1(l.o.city)}' AND Destination_City__c = '${q1(l.d.city)}')`).join(' OR ');
+  const conds = lanes.slice(0, 25).map(l => `(Origin_City__c = '${soqlText(l.o.city)}' AND Destination_City__c = '${soqlText(l.d.city)}')`).join(' OR ');
   try {
     const q = `SELECT ${SF_FIELDS} FROM rtms__Load__c WHERE rtms__Expected_Ship_Date2__c >= LAST_N_DAYS:4 AND (${conds}) ORDER BY CreatedDate DESC LIMIT 100`;
     const j = await sfGet(sess, `/services/data/${SF_API}/query?q=${encodeURIComponent(q)}`);
@@ -182,58 +189,93 @@ async function sfTeam(lanes) {
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
-let syncing = null, lastFull = 0;
-async function sync(mode) {
-  if (syncing) return syncing;
-  syncing = (async () => {
-    const t0 = Date.now();
-    const live = mode === 'none' ? null : (mode || 'light');
-    /* a board your other computer is using: nobody on this computer signs back in to it (SPOTR's hidden page included), or the two computers keep kicking each other off */
-    const away = await elseMap(); const awayAny = Object.keys(away).length > 0;
-    const spotrLive = live ? (awayAny ? 'light' : live) : false;
-    const [r0, sf, ownDat, ownTs] = await Promise.all([askSpotr({ type: 'TRUCKR_LOADS', live: spotrLive }, mode === 'full' && !awayAny ? 60000 : 30000), sfLoads(),
-      live ? boardLive('dat', live).catch(e => ({ ok: false, error: e.message })) : null, live ? boardLive('truckstop', live).catch(e => ({ ok: false, error: e.message })) : null]);
-    // SPOTR down: TRUCKR's own board reads still answer carriers
-    const r = Object.assign({ ok: true, posts: [], live: {}, equipment: [], options: [], customers: [] }, r0 && r0.ok ? r0 : {}, { salesforce: sf, spotrDown: !(r0 && r0.ok), spotrError: r0 && !r0.ok ? r0.error : '' });
-    r.live = Object.assign({}, r.live);
-    [['dat', ownDat], ['truckstop', ownTs]].forEach(([k, own]) => { const m = mergeLive(k, r.live[k], own); if (m) r.live[k] = m; });
-    const st = await getStore();
-    const status = { mode: mode || 'light', at: new Date().toISOString(), ms: 0, spotr: r0 && r0.ok ? r0.version : null, error: r.spotrError || '', live: {}, sf: sf ? (sf.ok ? { ok: true, n: sf.loads.length } : { ok: false, error: sf.error || '' }) : null };
-    if (r.ok) {
-      Object.entries(r.live || {}).forEach(([k, v]) => { status.live[k] = v && v.ok ? { ok: true, n: (v.loads || []).length } : { ok: false, error: (v && v.error) || 'no answer' }; });
-      // keep the last good board list when a quick ("light") check couldn't reach a board this time
-      if (st.lastLive) Object.keys(st.lastLive).forEach(k => { if (!(r.live && r.live[k] && r.live[k].ok) && st.lastLive[k] && Date.now() - st.lastLive[k].at < 10 * 60000) { r.live = r.live || {}; r.live[k] = st.lastLive[k].v; status.live[k] = { ok: true, cached: true, n: (st.lastLive[k].v.loads || []).length, error: (status.live[k] && status.live[k].error) || '' }; } });
-      const keep = {}; Object.entries(r.live || {}).forEach(([k, v]) => { if (v && v.ok && !(status.live[k] && status.live[k].cached)) keep[k] = { at: Date.now(), v }; });
-      if (Object.keys(keep).length) { const { lastLive = {} } = await chrome.storage.local.get('lastLive'); await chrome.storage.local.set({ lastLive: Object.assign(lastLive, keep) }); }
-      const { lastLive: ll } = await chrome.storage.local.get('lastLive'); st.lastLive = ll;
-      let book = TR.buildBook(r, st);
-      // posts no Salesforce load of yours matched: find them under a teammate's name too
-      const lanes = book.filter(b => !b.sf && b.src !== 'salesforce' && b.origin && b.dest).map(b => ({ o: b.origin, d: b.dest }));
-      const team = await sfTeam(lanes.filter((l, i) => lanes.findIndex(x => TR.samePlace(x.o, l.o) && TR.samePlace(x.d, l.d)) === i));
-      if (team && team.ok && team.loads.length) { r.salesforceTeam = team; book = TR.buildBook(r, st); status.sfTeam = team.loads.length; }
-      Object.values(r.live).forEach(v => { if (v && v.via) status.live[Object.keys(r.live).find(k => r.live[k] === v)].via = v.via; });
-      const customers = [...new Set((r.posts || []).map(p => (p.senderEmail || '').toLowerCase()).concat(r.customers || []).filter(Boolean))]; // everyone SPOTR treats as a customer
-      // a sample of what each board sent, for fixing field mapping if DAT / Truckstop change their data
-      const sample = {}; Object.entries(r.live || {}).forEach(([k, v]) => { if (v && v.loads && v.loads[0]) sample[k] = JSON.stringify(v.loads[0]).slice(0, 6000); });
-      status.ms = Date.now() - t0; status.n = book.length;
-      await chrome.storage.local.set({ book, bookAt: Date.now(), bookStatus: status, customers, boardSample: sample });
-      if (mode === 'full') { lastFull = Date.now(); chrome.storage.session.set({ lastFull }).catch(() => {}); }
-      // a quick check couldn't reach a board (its sign-in ran out): sign it back in right away with SPOTR's hidden page, no tab needed
-      /* 1.1.29: a quick check that can't reach a board no longer signs it back in out of sight on its own (that kept signing you out of DAT / Truckstop).
-         It waits for a DAT / Truckstop tab, or for you to click Sync in TRUCKR */
-      return { ok: true, n: book.length, status };
-    }
-    // SPOTR not reachable: Salesforce + the last book + your saved loads
-    const book = TR.buildBook({ posts: [], live: {}, salesforce: sf }, st).concat((st.book || []).filter(b => b.src !== 'manual' && b.src !== 'salesforce'));
-    status.ms = Date.now() - t0;
-    await chrome.storage.local.set({ bookStatus: status, book: dedupe(book) });
-    return { ok: false, error: status.error, status };
-  })();
-  try { return await syncing; } finally { syncing = null; }
+// the last good answers, for when a quick check can't reach a board or Salesforce this time. Kept in memory: rewriting them on disk every minute made every
+// open Outlook tab carry them too. A copy goes to disk every few minutes so an update doesn't lose it.
+let diskAt = 0, sampleAt = 0;
+async function lastGood() {
+  const live = {}, a = await chrome.storage.local.get('lastLive').catch(() => ({})), b = await chrome.storage.session.get(['lastLive', 'lastSf', 'sampleAt']).catch(() => ({}));
+  [a.lastLive, b.lastLive].forEach(m => Object.entries(m || {}).forEach(([k, v]) => { if (v && v.v && (!live[k] || v.at >= live[k].at)) live[k] = v; }));
+  Object.values(a.lastLive || {}).forEach(v => { if (v && v.at > diskAt) diskAt = v.at; }); if (b.sampleAt > sampleAt) sampleAt = b.sampleAt;
+  return { live, sf: b.lastSf || null };
 }
-let fullT = null, fullAsked = 0;
-function fullSoon() { if (fullT || Date.now() - fullAsked < 2 * 60000) return; fullAsked = Date.now(); fullT = setTimeout(() => { fullT = null; sync('full'); }, 1500); }
-const dedupe = list => list.filter((b, i) => list.findIndex(x => x.uid === b.uid) === i);
+async function keepGood(live, sf) {
+  const v = { lastLive: live }; if (sf) v.lastSf = sf;
+  try { await chrome.storage.session.set(v); } catch (e) { /* too big for memory: the copy on disk is used */ diskAt = 0; }
+  if (Date.now() - diskAt > 4 * 60000) { diskAt = Date.now(); await chrome.storage.local.set({ lastLive: live }).catch(() => {}); }
+}
+// how many posts should come down (Salesforce says covered or cancelled): a small number on TRUCKR's icon, nothing when there are none
+function badge(book) {
+  try {
+    const n = TRP.stats([], book).takeDown;
+    chrome.action.setBadgeBackgroundColor({ color: '#e31937' }); if (chrome.action.setBadgeTextColor) chrome.action.setBadgeTextColor({ color: '#ffffff' });
+    chrome.action.setBadgeText({ text: n ? String(n) : '' });
+    chrome.action.setTitle({ title: n ? `TRUCKR Pro: ${n === 1 ? '1 post' : n + ' posts'} to take down, covered or cancelled in Salesforce` : 'TRUCKR Pro' });
+  } catch (e) { /* no icon yet */ }
+}
+
+let syncing = null, syncMode = '', fullNext = null;
+/* one sync at a time, shared by everyone who asks. 2.0.0: clicking Sync while a quick check runs now gets its own full sync right after (it used to be dropped) */
+function sync(mode, auto) {
+  if (syncing) {
+    if (mode !== 'full' || syncMode === 'full') return syncing;
+    if (auto) return syncing; /* the popup asking on its own never adds a sign-in check */
+    if (!fullNext) fullNext = syncing.then(() => { fullNext = null; return sync('full'); });
+    return fullNext;
+  }
+  syncMode = mode || 'light';
+  syncing = syncRun(mode).catch(e => ({ ok: false, error: e.message })).finally(() => { syncing = null; });
+  return syncing;
+}
+async function syncRun(mode) {
+  const t0 = Date.now();
+  const live = mode === 'none' ? null : (mode || 'light');
+  /* a board your other computer is using: nobody on this computer signs back in to it (SPOTR's hidden page included), or the two computers keep kicking each other off */
+  const away = await elseMap(); const awayAny = Object.keys(away).length > 0;
+  const spotrLive = live ? (awayAny ? 'light' : live) : false;
+  const boardMs = live === 'full' ? 120000 : 60000;
+  const [r0, sf0, ownDat, ownTs] = await Promise.all([within(askSpotr({ type: 'TRUCKR_LOADS', live: spotrLive }, mode === 'full' && !awayAny ? 60000 : 30000), 125000, 'SPOTR took too long'), within(sfLoads(), 60000, 'Salesforce took too long'),
+    live ? within(boardLive('dat', live), boardMs, 'timeout') : null, live ? within(boardLive('truckstop', live), boardMs, 'timeout') : null]);
+  const spotrOk = !!(r0 && r0.ok), good = await lastGood();
+  // Salesforce signed out for a moment: the last list (up to 30 minutes old) still says which loads are covered
+  const sfOld = sf0 && !sf0.ok && good.sf && Date.now() - good.sf.at < 30 * 60000 ? good.sf.v : null, sf = sfOld || sf0;
+  // SPOTR down: TRUCKR's own board reads still answer carriers
+  const r = Object.assign({ ok: true, posts: [], live: {}, equipment: [], options: [], customers: [] }, spotrOk ? r0 : {}, { salesforce: sf, spotrDown: !spotrOk, spotrError: spotrOk ? '' : (r0 && r0.error) || '' });
+  r.live = Object.assign({}, r.live);
+  [['dat', ownDat], ['truckstop', ownTs]].forEach(([k, own]) => { const m = mergeLive(k, r.live[k], own); if (m) r.live[k] = m; });
+  const status = { mode: mode || 'light', at: new Date().toISOString(), ms: 0, spotr: spotrOk ? r0.version : null, error: r.spotrError, live: {}, sf: sf0 ? (sf0.ok ? { ok: true, n: sf0.loads.length } : Object.assign({ ok: false, error: sf0.error || '' }, sfOld ? { cached: true, n: sfOld.loads.length } : {})) : null };
+  Object.entries(r.live).forEach(([k, v]) => { status.live[k] = v && v.ok ? { ok: true, n: (v.loads || []).length } : { ok: false, error: (v && v.error) || 'no answer' }; if (v && v.ok && v.via) status.live[k].via = v.via; });
+  const keep = {}; Object.entries(r.live).forEach(([k, v]) => { if (v && v.ok) keep[k] = { at: Date.now(), v }; });
+  // keep the last good board list when a quick ("light") check couldn't reach a board this time
+  Object.keys(good.live).forEach(k => { const g = good.live[k]; if (!(r.live[k] && r.live[k].ok) && Date.now() - g.at < 10 * 60000) { r.live[k] = g.v; status.live[k] = { ok: true, cached: true, n: (g.v.loads || []).length, error: (status.live[k] && status.live[k].error) || '' }; } });
+  if (Object.keys(keep).length || (sf0 && sf0.ok)) await keepGood(Object.assign({}, good.live, keep), sf0 && sf0.ok ? { at: Date.now(), v: sf0 } : null);
+  // nothing answered at all (offline, laptop just woke up): keep the loads TRUCKR already has instead of an empty list
+  if (!spotrOk && !(sf && sf.ok) && !Object.values(r.live).some(v => v && v.ok)) {
+    status.ms = Date.now() - t0;
+    await chrome.storage.local.set({ bookStatus: status });
+    return { ok: false, error: status.error || 'Nothing answered', status };
+  }
+  // posts no Salesforce load of yours matched: find them under a teammate's name too
+  const lanes = TR.buildBook(r, await getStore()).filter(b => !b.sf && b.src !== 'salesforce' && b.origin && b.dest).map(b => ({ o: b.origin, d: b.dest }));
+  const team = await sfTeam(lanes.filter((l, i) => lanes.findIndex(x => TR.samePlace(x.o, l.o) && TR.samePlace(x.d, l.d)) === i));
+  if (team && team.ok && team.loads.length) { r.salesforceTeam = team; status.sfTeam = team.loads.length; }
+  // a sample of what each board sent, for fixing field mapping if DAT / Truckstop change their data (once an hour is plenty)
+  const sample = {}; if (mode === 'full' || Date.now() - sampleAt > 36e5) Object.entries(r.live).forEach(([k, v]) => { if (v && v.loads && v.loads[0]) sample[k] = JSON.stringify(v.loads[0]).slice(0, 6000); });
+  /* the list is put together with what's saved right now, so an edit or a load you saved while the boards were being read is in it */
+  const n = await lock('book', async () => {
+    const st = await getStore(), book = TR.buildBook(r, st);
+    // everyone SPOTR treats as a customer. SPOTR down, or it knows nobody yet: the ones TRUCKR already knows stay
+    const now = (r.posts || []).map(p => (p.senderEmail || '').toLowerCase()).concat(spotrOk ? r.customers || [] : []).filter(Boolean);
+    const customers = [...new Set(spotrOk && (r.customers || []).length ? now : now.concat(st.customers))];
+    status.ms = Date.now() - t0; status.n = book.length;
+    const v = { book, bookAt: Date.now(), bookStatus: status, customers };
+    try { await chrome.storage.local.set(Object.keys(sample).length ? Object.assign({ boardSample: sample }, v) : v); if (Object.keys(sample).length) { sampleAt = Date.now(); chrome.storage.session.set({ sampleAt }).catch(() => {}); } }
+    catch (e) { await chrome.storage.local.remove(['boardSample', 'lastLive']); await chrome.storage.local.set(v); }   /* storage full: the spare copies go first */
+    badge(book); return book.length;
+  });
+  /* 1.1.29: a quick check that can't reach a board no longer signs it back in out of sight on its own (that kept signing you out of DAT / Truckstop).
+     It waits for a DAT / Truckstop tab, or for you to click Sync in TRUCKR */
+  return { ok: true, n, status };
+}
 
 // ---------- rules + version from GitHub ----------
 // ---------- read-only GitHub key: lets TRUCKR read a PRIVATE truckr-updates repo (saved only in this browser, sent only to GitHub) ----------
@@ -290,23 +332,23 @@ async function checkForUpdate() {
 
 // ---------- messages from the Outlook bar + popup ----------
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
-  if (msg && msg.target === 'truckrc-offscreen') return; // for the hidden page
+  if (!msg || msg.target === 'truckrc-offscreen') return; // for the hidden page
+  if (msg.type === 'TRUCKR_USE_HERE') return; // answered below, once the sign-in is back
   (async () => {
     if (msg.type === 'ACCOUNTS') { // Settings → Accounts: check every sign-in now
       const st = await getStore();
       if (msg.check) {
         if (msg.forget) await forgetToken(msg.forget);
         if (msg.forget === 'salesforce') sfMe = null;
-        await Promise.all([st.settings.useDat !== false ? boardToken('dat', 'full', !!msg.forget) : null, st.settings.useTruckstop !== false ? boardToken('truckstop', 'full', !!msg.forget) : null, sfLoads(), spotrId(true)]);
+        await Promise.all([st.settings.useDat !== false ? boardToken('dat', 'full', !!msg.forget) : null, st.settings.useTruckstop !== false ? boardToken('truckstop', 'full', !!msg.forget) : null, sfLoads(), spotrId()]);
         sync('full');
       }
-      const s2 = await getStore(); const sid = await spotrId(false);
-      let spotr = null; if (sid) { try { const e = await chrome.management.get(sid); spotr = { name: e.name, version: e.version }; } catch (e) { /* */ } }
-      return respond({ accounts: s2.accounts || {}, settings: s2.settings, spotr });
+      const s2 = await getStore();
+      return respond({ accounts: s2.accounts || {}, settings: s2.settings, spotr: await spotrInfo() });
     }
     if (msg.type === 'BOARD_CHANGED') { // you just saved a change to a post on DAT / Truckstop: re-read your posts so the next reply has it
       clearTimeout(chgT1); clearTimeout(chgT2);
-      chgT1 = setTimeout(() => sync('light'), 2500); chgT2 = setTimeout(() => sync('light'), 12000); // again once the board has finished saving
+      chgT1 = setTimeout(() => sync('light'), 2500); chgT2 = setTimeout(() => (syncing || Promise.resolve()).then(() => sync('light')), 12000); // again once the board has finished saving
       return respond({ ok: true });
     }
     if (msg.type === 'BOARD_OPEN') { const r = await fromTabs(msg.site); if (r && r.ok) { await adopt(msg.site, r); sync('light'); } else if (r && r.error === 'login') await setAccount(msg.site, { ok: false, error: 'signed out' }); return respond({ ok: true }); }
@@ -316,36 +358,56 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
       if (stale) { const job = sync('light'); if (!st.bookAt) { await Promise.race([job, sleep(4000)]); st = await getStore(); } } // first time: wait a moment, never long (the bar fills in when the sync lands)
       return respond({ book: st.book, bookAt: st.bookAt, status: st.bookStatus, settings: st.settings, customers: st.customers, rules: st.rules || null });
     }
-    if (msg.type === 'SYNC') { const r = await sync(msg.mode || 'full'); const st = await getStore(); return respond(Object.assign({ book: st.book, bookAt: st.bookAt, status: st.bookStatus }, r)); }
+    if (msg.type === 'SYNC') { const r = await sync(msg.mode || 'full', !!msg.auto); const st = await getStore(); return respond(Object.assign({ book: st.book, bookAt: st.bookAt, status: st.bookStatus }, r)); }
     if (msg.type === 'SAVE_LOAD') { // a load you typed in the bar (not on the boards / not from SPOTR)
-      const { manual = {} } = await chrome.storage.local.get('manual');
       const L = msg.load; L.uid = TR.uidOf(L); L.savedAt = new Date().toISOString();
-      manual[L.uid] = L;
-      // forget loads you saved more than 14 days ago
-      Object.keys(manual).forEach(k => { if (Date.now() - new Date(manual[k].savedAt || 0) > 14 * 864e5) delete manual[k]; });
-      await chrome.storage.local.set({ manual });
+      await lock('manual', async () => {
+        const { manual = {} } = await chrome.storage.local.get('manual');
+        manual[L.uid] = L;
+        // forget loads you saved more than 14 days ago
+        Object.keys(manual).forEach(k => { if (Date.now() - new Date(manual[k].savedAt || 0) > 14 * 864e5) delete manual[k]; });
+        await chrome.storage.local.set({ manual });
+      });
       await addToBook(L);
       return respond({ ok: true, uid: L.uid });
     }
     if (msg.type === 'SAVE_EDIT') { // your changes to a posted load (rate, hours, commodity...)
-      const { edits = {} } = await chrome.storage.local.get('edits');
-      edits[msg.uid] = Object.assign({}, edits[msg.uid], msg.edit, { at: Date.now() });
-      Object.keys(edits).forEach(k => { if (Date.now() - (edits[k].at || 0) > 14 * 864e5) delete edits[k]; });
-      await chrome.storage.local.set({ edits });
-      const { book = [] } = await chrome.storage.local.get('book');
-      const b = book.find(x => x.uid === msg.uid); if (b) { Object.assign(b, msg.edit, { edited: true }); await chrome.storage.local.set({ book }); }
+      await lock('edits', async () => {
+        const { edits = {} } = await chrome.storage.local.get('edits');
+        edits[msg.uid] = Object.assign({}, edits[msg.uid], msg.edit, { at: Date.now() });
+        Object.keys(edits).forEach(k => { if (Date.now() - (edits[k].at || 0) > 14 * 864e5) delete edits[k]; });
+        await chrome.storage.local.set({ edits });
+      });
+      await lock('book', async () => {
+        const { book = [] } = await chrome.storage.local.get('book');
+        const b = book.find(x => x.uid === msg.uid); if (b) { Object.assign(b, msg.edit, { edited: true }); await chrome.storage.local.set({ book }); badge(book); }
+      });
       return respond({ ok: true });
     }
     if (msg.type === 'LOG_REPLY') {
-      const { replies = [] } = await chrome.storage.local.get('replies');
-      replies.unshift(Object.assign({ at: new Date().toISOString() }, msg.entry));
-      await chrome.storage.local.set({ replies: replies.slice(0, 150) });
+      await lock('replies', async () => {
+        const { replies = [] } = await chrome.storage.local.get('replies');
+        replies.unshift(Object.assign({ at: new Date().toISOString() }, msg.entry));
+        await chrome.storage.local.set({ replies: replies.slice(0, 150) });
+      });
       return respond({ ok: true });
+    }
+    if (msg.type === 'INQUIRY_SEEN') { // a carrier's email about one of your posts was opened
+      if (!msg.entry || !msg.entry.key) return respond({ ok: false, error: 'no entry' });
+      const log = await ledger(l => TRP.upsert(l, msg.entry)); return respond({ ok: true, entry: log.find(e => e.key === msg.entry.key) || null });
+    }
+    if (msg.type === 'INQUIRY_ACT') { // what you answered
+      const log = await ledger(l => TRP.act(l, msg.key, msg.action, msg.amount)); const e = log.find(x => x.key === msg.key) || null; return respond({ ok: !!e, entry: e });
+    }
+    if (msg.type === 'MUTE') return respond(await mute(msg));
+    if (msg.type === 'CARRIER_LOOKUP') return respond(await carrierLookup(msg));
+    if (msg.type === 'PRO_STATE') {
+      const st = await getStore(), x = await chrome.storage.local.get(['carrierLog', 'muted']);
+      return respond({ version: chrome.runtime.getManifest().version, book: st.book, bookAt: st.bookAt || 0, status: st.bookStatus || null, accounts: st.accounts || {}, settings: st.settings, spotr: await spotrInfo(), log: TRP.prune(x.carrierLog), away: await elseMap(), muted: Object.assign({ convs: {}, senders: {} }, x.muted) });
     }
     if (msg.type === 'CHECK_UPDATE') return respond(await checkForUpdate());
     if (msg.type === 'SAVE_SETTINGS') {
-      const { settings = {} } = await chrome.storage.local.get('settings');
-      await chrome.storage.local.set({ settings: Object.assign({}, TR.DEFAULTS, ACCOUNT_DEFAULTS, settings, msg.settings) });
+      await lock('settings', async () => { const { settings = {} } = await chrome.storage.local.get('settings'); await chrome.storage.local.set({ settings: Object.assign({}, TR.DEFAULTS, ACCOUNT_DEFAULTS, settings, msg.settings) }); });
       if (msg.resync) { await chrome.storage.session.remove('tok'); sfMe = null; sync('full'); }
       return respond({ ok: true });
     }
@@ -353,16 +415,113 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   })().catch(e => respond({ ok: false, error: e.message }));
   return true;
 });
-async function addToBook(L) {
-  const { book = [] } = await chrome.storage.local.get('book');
-  const x = Object.assign({ boards: [], picks: [], drops: [], options: [], hours: { dat: null, ts: null } }, L, { src: 'manual' });
-  const i = book.findIndex(b => b.uid === x.uid);
-  if (i >= 0) book[i] = Object.assign(book[i], x); else book.unshift(x);
-  await chrome.storage.local.set({ book });
+function addToBook(L) {
+  return lock('book', async () => {
+    const { book = [] } = await chrome.storage.local.get('book');
+    const x = Object.assign({ boards: [], picks: [], drops: [], options: [], hours: { dat: null, ts: null } }, L, { src: 'manual' });
+    const i = book.findIndex(b => b.uid === x.uid);
+    if (i >= 0) book[i] = Object.assign(book[i], x); else book.unshift(x);
+    await chrome.storage.local.set({ book });
+  });
 }
 
+// ---------- the carrier log (storage key carrierLog) + muted threads and senders ----------
+// every change waits its turn; a burst of them is read once and written once
+let ledgerOps = [], ledgerBusy = false;
+function ledger(op) { return new Promise((res, rej) => { ledgerOps.push({ op, res, rej }); if (!ledgerBusy) ledgerRun(); }); }
+async function ledgerRun() {
+  ledgerBusy = true;
+  while (ledgerOps.length) {
+    const batch = ledgerOps.splice(0);
+    try {
+      const { carrierLog } = await chrome.storage.local.get('carrierLog'); const was = Array.isArray(carrierLog) ? carrierLog : []; let log = was;
+      batch.forEach(b => { try { log = b.op(log); } catch (e) { b.err = e; } });
+      if (log !== was) await chrome.storage.local.set({ carrierLog: TRP.prune(log) });
+      batch.forEach(b => b.err ? b.rej(b.err) : b.res(log));
+    } catch (e) { batch.forEach(b => b.rej(e)); }
+  }
+  ledgerBusy = false;
+}
+function mute(msg) {
+  return lock('muted', async () => {
+    const { muted: m } = await chrome.storage.local.get('muted'); const muted = { convs: Object.assign({}, m && m.convs), senders: Object.assign({}, m && m.senders) };
+    const set = (map, k) => { if (!k) return; if (msg.on === false) delete map[k]; else map[k] = Date.now(); };
+    set(muted.convs, String(msg.conv || '')); set(muted.senders, String(msg.sender || '').trim().toLowerCase());
+    Object.keys(muted.convs).forEach(k => { if (Date.now() - muted.convs[k] > 90 * 864e5) delete muted.convs[k]; });
+    await chrome.storage.local.set({ muted }); return { ok: true, muted };
+  });
+}
+
+// ---------- who is this carrier? Read from Salesforce with the sign-in you already have (never changes anything) ----------
+// Carriers are Accounts (TMS type "Carrier (Ground)"); MC, DOT, approval and Highway status sit on their Transportation Profile.
+const CARR_P = 'rtms__Transportation_Profile__r.';
+const CARR_LAST = "(SELECT Origin_City__c, Origin_State__c, Destination_City__c, Destination_State__c, rtms__Expected_Ship_Date2__c FROM rtms__Carrier_Loads__r WHERE rtms__Load_Status__c IN ('Dispatched', 'In Transit', 'Delivered', 'Completed') AND rtms__Expected_Ship_Date2__c <= TODAY ORDER BY rtms__Expected_Ship_Date2__c DESC LIMIT 1)";
+const CARR_BASE = ['Id', 'Name', CARR_P + 'rtms__MC_Number__c', CARR_P + 'rtms__USDOT_Number__c', CARR_P + 'rtms__Carrier_Review_Status__c', CARR_P + 'rtms__Blocked_Carrier__c'];
+const CARR_MORE = ['Carrier_Load_Count__c', CARR_P + 'Highway_Connection_Status__c', CARR_P + 'Has_Expired_Auto_Cargo_Policy__c'];
+const CARR_TYPE = "rtms__TMS_Type__c INCLUDES ('Carrier (Ground)')";
+let carrPlain = false; const carrWait = {};
+const numOnly = v => { const d = String(v == null ? '' : v).replace(/\D/g, '').replace(/^0+/, ''); return d.length >= 2 && d.length <= 8 ? d : ''; };
+const inList = a => [...new Set(a)].map(x => `'${soqlText(x)}'`).join(', ');
+const sfq = (sess, q, ms) => sfGet(sess, `/services/data/${SF_API}/query?q=${encodeURIComponent(q)}`, ms);
+async function carrRows(sess, where) {
+  const q = plain => `SELECT ${CARR_BASE.concat(plain ? [] : CARR_MORE).join(', ')}, ${CARR_LAST} FROM Account WHERE ${CARR_TYPE} AND ${where}${plain ? '' : ' ORDER BY Carrier_Load_Count__c DESC NULLS LAST'} LIMIT 5`;
+  if (!carrPlain) { try { return (await sfq(sess, q(false), 7000)).records || []; } catch (e) { if (!/INVALID_FIELD/i.test(e.message)) throw e; carrPlain = true; } }   /* a field isn't there, or you can't see it: ask for less */
+  return (await sfq(sess, q(true), 7000)).records || [];
+}
+async function carrFind(sess, w) {
+  if (w.mc) { const p = w.mc.padStart(6, '0'), r = await carrRows(sess, `${CARR_P}rtms__MC_Number__c IN (${inList(['MC' + w.mc, 'MC' + p, w.mc, p])})`); if (r.length) return { by: 'mc', rows: r }; }
+  if (w.dot) { const r = await carrRows(sess, `${CARR_P}rtms__USDOT_Number__c IN (${inList([w.dot, w.dot.padStart(7, '0'), w.dot.padStart(8, '0')])})`); if (r.length) return { by: 'dot', rows: r }; }
+  if (!w.email) return null;
+  const ids = list => [...new Set(list.map(c => c.AccountId).filter(x => /^[A-Za-z0-9]{15,18}$/.test(x || '')))].slice(0, 20);
+  const one = ids((await sfq(sess, `SELECT AccountId FROM Contact WHERE Email = '${soqlText(w.email)}' AND AccountId != null LIMIT 20`, 7000)).records || []);
+  if (one.length) { const r = await carrRows(sess, `Id IN (${inList(one)})`); if (r.length) return { by: 'email', rows: r }; }
+  const dom = TRP.companyDomain(w.email); if (!dom) return null;   /* gmail, yahoo...: the address alone says nothing about the company */
+  const found = await sfGet(sess, `/services/data/${SF_API}/search/?q=${encodeURIComponent(`FIND {"${dom.replace(/-/g, '\\-')}"} IN EMAIL FIELDS RETURNING Contact(Email, AccountId WHERE AccountId != null LIMIT 50)`)}`, 7000);
+  const same = ids((found.searchRecords || []).filter(c => String(c.Email || '').toLowerCase().endsWith('@' + dom))); if (!same.length) return null;
+  const r = await carrRows(sess, `Id IN (${inList(same)})`);
+  return new Set(r.map(a => numOnly((a.rtms__Transportation_Profile__r || {}).rtms__MC_Number__c) || a.Id)).size === 1 ? { by: 'domain', rows: r } : null;   /* an address shared by several carriers can't say which one */
+}
+function carrAnswer(sess, w, hit) {
+  const prof = a => a.rtms__Transportation_Profile__r || {}, banned = a => prof(a).rtms__Blocked_Carrier__c === true || /^do not use$/i.test(prof(a).Highway_Connection_Status__c || '');
+  const a = hit.rows.find(banned) || hit.rows[0], P = prof(a), rs = String(P.rtms__Carrier_Review_Status__c || ''), hw = String(P.Highway_Connection_Status__c || '');
+  const status = banned(a) ? 'do not use' : /^approved$/i.test(rs) ? 'approved' : /^rejected$/i.test(rs) ? 'rejected' : 'not set up';
+  const mc = numOnly(P.rtms__MC_Number__c), dot = numOnly(P.rtms__USDOT_Number__c), notes = [];
+  if (w.mc && mc && w.mc !== mc) notes.push('The MC in this email is not the one Salesforce has for them, check it.');
+  else if (w.dot && dot && w.dot !== dot) notes.push('The DOT in this email does not match their MC, check it.');
+  if (status === 'do not use') notes.push(/^do not use$/i.test(hw) ? 'Marked do not use in Highway.' : 'Blocked in Salesforce.');
+  else if (status === 'rejected') notes.push('Rejected in Salesforce. They need approval again before you can book them.');
+  else if (status === 'not set up') notes.push('Not set up yet. They need to finish onboarding.');
+  else if (/^needs to onboard$/i.test(hw)) notes.push('Approved, but they still need to onboard in Highway.');
+  if (status === 'approved' && P.Has_Expired_Auto_Cargo_Policy__c === true) notes.push('Salesforce shows an expired insurance policy, check it.');
+  const L = ((a.rtms__Carrier_Loads__r || {}).records || [])[0] || null, n = a.Carrier_Load_Count__c;
+  return { ok: true, found: true, name: a.Name || '', mc, dot, status, loads: typeof n === 'number' ? n : carrPlain || L ? null : 0, lastLoad: (L && L.rtms__Expected_Ship_Date2__c) || '',
+    lastLane: L && L.Origin_City__c && L.Destination_City__c ? TR.laneText({ city: L.Origin_City__c, state: L.Origin_State__c }, { city: L.Destination_City__c, state: L.Destination_State__c }) : '', url: `https://${sess.host}/lightning/r/Account/${a.Id}/view`, note: notes.join(' '), by: hit.by };
+}
+const CARR_NONE = { ok: false, found: false, name: '', mc: '', dot: '', status: '', loads: null, lastLoad: '', lastLane: '', url: '', note: '', by: '' };
+async function carrierLookup(msg) {
+  const mail = String(msg.email || '').trim().toLowerCase(), w = { mc: numOnly(msg.mc), dot: numOnly(msg.dot), email: /^[a-z0-9._%+'&-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(mail) ? mail : '' };
+  if (!w.mc && !w.dot && !w.email) return Object.assign({}, CARR_NONE);
+  const key = [w.mc, w.dot, w.email].join('|');
+  const { carr = {} } = await chrome.storage.session.get('carr').catch(() => ({})); const c = carr[key];
+  if (c && Date.now() - c.at < (c.v.found ? 2 * 36e5 : 10 * 60000)) return c.v;
+  if (!carrWait[key]) carrWait[key] = (async () => {
+    if ((await getSettings()).useSalesforce === false) return CARR_NONE;
+    const sess = await sfSession(); if (!sess) return CARR_NONE;
+    const hit = await carrFind(sess, w);
+    const v = hit ? carrAnswer(sess, w, hit) : Object.assign({}, CARR_NONE, { ok: true, mc: w.mc, dot: w.dot }, w.mc || w.dot ? { status: 'not set up', note: 'Not in Salesforce yet. They need to be set up before you can book them.' } : {});
+    await lock('carr', async () => {   /* kept in memory only, gone when Chrome closes */
+      const { carr: all = {} } = await chrome.storage.session.get('carr'); all[key] = { at: Date.now(), v };
+      Object.keys(all).sort((x, y) => all[y].at - all[x].at).slice(200).forEach(k => delete all[k]); await chrome.storage.session.set({ carr: all });
+    }).catch(() => {});
+    return v;
+  })().catch(() => CARR_NONE).finally(() => { delete carrWait[key]; });
+  return Promise.race([carrWait[key], sleep(8000).then(() => CARR_NONE)]);   /* slow: the bar goes on without it, and the answer is ready next time */
+}
+
+/* 2.0.0: a timer is only set when it's missing. Setting it again on every wake-up pushed the next check back each time. */
+async function keepAlarm(name, mins) { try { const a = await chrome.alarms.get(name); if (!a || a.periodInMinutes !== mins) await chrome.alarms.create(name, { periodInMinutes: mins }); } catch (e) { chrome.alarms.create(name, { periodInMinutes: mins }); } }
 // keep the book fresh while Outlook is open (quick check: never loads a board page in the background)
-chrome.alarms.create('truckr-sync', { periodInMinutes: 1 });
+keepAlarm('truckr-sync', 1);
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name !== 'truckr-sync') return;
   const tabs = await chrome.tabs.query({ url: ['https://outlook.office.com/*', 'https://outlook.office365.com/*', 'https://outlook.cloud.microsoft/*', 'https://outlook.live.com/*'] });
@@ -371,7 +530,6 @@ chrome.alarms.onAlarm.addListener(async a => {
 });
 
 chrome.runtime.onStartup.addListener(() => { sync('light'); });   /* 1.1.29: never signs in out of sight on its own */
-chrome.storage.session.get('lastFull').then(r => { if (r && r.lastFull) lastFull = r.lastFull; }).catch(() => {});
 
 // also sync on its own whenever Outlook, DAT One, Truckstop or Salesforce finishes loading in a tab,
 // or you switch to your Outlook tab (a new post / new Salesforce load shows up without waiting for the minute)
@@ -389,8 +547,8 @@ chrome.runtime.onInstalled.addListener(async details => {
   // put the new version into Outlook tabs that are already open (no refresh needed)
   for (const cs of chrome.runtime.getManifest().content_scripts) {
     if (cs.world === 'MAIN') continue;
-    const tabs = await chrome.tabs.query({ url: cs.matches });
-    for (const t of tabs) chrome.scripting.executeScript({ target: { tabId: t.id }, files: cs.js }).catch(() => {});
+    const tabs = await chrome.tabs.query({ url: cs.matches });   /* the files go in together, in the manifest's order */
+    for (const t of tabs) if (!t.discarded) chrome.scripting.executeScript({ target: { tabId: t.id }, files: cs.js }).catch(() => {});
   }
   sync('light');
 });
@@ -404,7 +562,7 @@ chrome.commands.onCommand.addListener(async cmd => {
 });
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (!msg || msg.type !== 'TRUCKR_USE_HERE' || !SITES[msg.site]) return;
-  (async () => { await setElse(msg.site, false); const t = await boardToken(msg.site, 'full', 'here'); respond({ ok: !!(t && t.ok), error: t && t.error }); })();
+  (async () => { await setElse(msg.site, false); const t = await boardToken(msg.site, 'full', 'here'); respond({ ok: !!(t && t.ok), error: t && t.error }); })().catch(e => respond({ ok: false, error: e.message }));
   return true;
 });   /* "Use it here": you chose this computer */
 // ---------- CLOSR bridge: EMAILR (inside CLOSR) hands TRUCKR a carrier email; TRUCKR answers with the same reply it writes in Outlook ----------
@@ -426,8 +584,16 @@ async function openInTab(url) { let u; try { u = new URL(String(url || '')); } c
   if (t) { const loaded = !t.discarded && t.status === 'complete'; await chrome.tabs.update(t.id, { url: u.href, active: true }); if (loaded) { await sleep(150); try { await chrome.tabs.reload(t.id); } catch (e) {} } }   /* ZoomInfo's address only changes after the #, so the page is told to load it */
   else t = await chrome.tabs.create({ url: u.href, active: true });
   try { await chrome.windows.update(t.windowId, { focused: true }); } catch (e) {} return { ok: true, reused }; }
+/* 2.0.0: extra fields for CLOSR next to the reply (an older CLOSR ignores them): whether TRUCKR is sure this is a carrier asking about a post, and the other answers */
+function closrExtras(inq, res, load, st, settings, m) {
+  const x = {};
+  try { if (TR.gate) { const g = TR.gate(Object.assign({ body: m.text || '' }, inq), res, { book: st.book || [], muted: st.muted || { convs: {}, senders: {} }, now: Date.now(), to: null, hasAttachment: null }); if (g) x.gate = { show: !!g.show, why: g.why || '', code: g.code || '', score: g.score || 0 }; } } catch (e) { /* the reply still goes */ }
+  try { if (TR.quickReplies) x.quick = TR.quickReplies(load, inq, settings, {}).filter(q => q.k !== 'accept' || !(load.covered || load.cancelled || TRP.ask(load, inq).over)).map(q => ({ k: q.k, label: q.label, text: q.text, need: q.need || '' })); } catch (e) { /* the reply still goes */ }
+  try { x.counters = TRP.counter(load, inq); } catch (e) { /* the reply still goes */ }
+  return x;
+}
 async function closrBridgeJob(job) { let out;
-  try { let st = await chrome.storage.local.get(['book', 'bookAt', 'settings', 'customers', 'rules']); if (st.rules) TR.setRules(st.rules); const settings = Object.assign({}, TR.DEFAULTS, st.settings || {}); const m = job.msg || {};
+  try { let st = await chrome.storage.local.get(['book', 'bookAt', 'settings', 'customers', 'rules', 'muted']); if (st.rules) TR.setRules(st.rules); const settings = Object.assign({}, TR.DEFAULTS, st.settings || {}); const m = job.msg || {};
     if (m.action === 'hello') out = { ok: true, name: 'TRUCKR', version: chrome.runtime.getManifest().version, actions: ['hello', 'refresh', 'preview', 'open'], posts: (st.book || []).length, bookAt: st.bookAt || 0 };
     else if (m.action === 'open') out = await openInTab(m.url);
     else if (m.action === 'refresh') { await closrFresh(20000); st = await chrome.storage.local.get(['book', 'bookAt']); out = { ok: true, posts: (st.book || []).length, bookAt: st.bookAt || 0 }; }
@@ -436,9 +602,10 @@ async function closrBridgeJob(job) { let out;
     const pick = book => { const res = TR.match(inq, book || []); return { res, load: res.best || (res.ranked && res.ranked[0] && res.ranked[0].load) }; };
     let { res, load } = pick(st.book);
     /* 1.1.28: EMAILR in CLOSR doesn't keep Outlook open in Chrome, so the book can be old: no match or an old book = check DAT and Truckstop now, then match again */
-    if (!load || Date.now() - (st.bookAt || 0) > 3 * 60000) { try { await closrFresh(15000); } catch (e) {} st = await chrome.storage.local.get(['book', 'bookAt', 'customers']); ({ res, load } = pick(st.book)); }
+    if (!load || Date.now() - (st.bookAt || 0) > 3 * 60000) { try { await closrFresh(15000); } catch (e) {} st = await chrome.storage.local.get(['book', 'bookAt', 'customers', 'muted']); ({ res, load } = pick(st.book)); }
     if (!load) out = { ok: false, error: (st.book || []).length ? 'TRUCKR could not match this email to one of your posted loads.' : 'TRUCKR has no posted loads yet. Make sure SPOTR is on in Chrome and signed in to DAT and Truckstop.' };
-    else out = { ok: true, reply: TR.buildReply(load, inq, settings), load: TR.laneText(load.origin, load.dest), sure: !!res.sure }; } } catch (e) { out = { ok: false, error: 'TRUCKR: ' + (e && e.message || e) }; }
+    else out = { ok: true, reply: TR.buildReply(load, inq, settings), load: TR.laneText(load.origin, load.dest), sure: !!res.sure };
+    if (load) Object.assign(out, closrExtras(inq, res, load, st, settings, m)); } } catch (e) { out = { ok: false, error: 'TRUCKR: ' + (e && e.message || e) }; }
   const body = JSON.stringify(Object.assign({ id: job.id }, out));
   for (const w of [0, 400, 1000, 2500]) { if (w) await sleep(w); try { const r = await fetch(CLOSR_BR + '/bridge/result', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }); if (r.ok || (r.status >= 400 && r.status < 500)) break; } catch (e) {} } }
-chrome.alarms.create('closr-bridge', { periodInMinutes: 0.5 }); chrome.alarms.onAlarm.addListener(a => { if (a && a.name === 'closr-bridge') closrBridgeLoop(); }); setTimeout(closrBridgeLoop, 500);
+keepAlarm('closr-bridge', 0.5); chrome.alarms.onAlarm.addListener(a => { if (a && a.name === 'closr-bridge') closrBridgeLoop(); }); setTimeout(closrBridgeLoop, 500);

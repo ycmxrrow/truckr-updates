@@ -1,79 +1,47 @@
-TRUCKR — by Collin Morrow (Chrome extension)
-=============================================
-One-click replies to truck drivers, dispatchers and carriers who email about loads you posted on DAT and Truckstop.
+TRUCKR Pro, by Collin Morrow (Chrome extension)
+===============================================
+One-click answers to carriers who email about loads you posted on DAT and Truckstop.
 
 INSTALL (1 minute)
-1. The TRUCKR folder lives in Documents\TRUCKR. Don't move or delete it.
-2. chrome://extensions → Developer mode ON → "Load unpacked" → pick Documents\TRUCKR.
-3. Pin it (puzzle-piece icon → pin TRUCKR).
-4. SPOTR must be on, version 1.37.5 or newer (click "Check for updates" in SPOTR once).
-   TRUCKR gets your loads through SPOTR, so it uses the same DAT + Truckstop sign-ins. No extra logins.
+1. The TRUCKR folder lives in Documents. Don't move or delete it.
+2. chrome://extensions, Developer mode on, "Load unpacked", pick the TRUCKR folder.
+3. Pin it (puzzle piece, pin TRUCKR Pro).
+4. Keep SPOTR on. TRUCKR reads your posts through SPOTR and also on its own.
 
-DAILY USE
-- Open a carrier's email in Outlook on the web. A TRUCKR bar shows above it:
-    [DAT inquiry] [Winchester, VA → Mechanicsville, VA] [11/17] [MC 1591884] [offer $800]
-  with the reply already written from your posted load:
-    Hi there,
+WHEN IT SHOWS
+- On a carrier's first email about a load you posted. Nothing else.
+- It stays off customers, SPOTR's emails, teammates, your own mail, replies and threads you already answered,
+  rate confirmations, tenders, load status, PODs, invoices, truck lists and "any loads?" emails.
+- Not sure why it stayed off? Click the TRUCKR icon: it says why, and "Show it here" brings it up.
+  Alt+Shift+T does the same, and replies when the bar is already up.
+- "Not a load inquiry" on the bar hides it on that email, or for that sender. Undo it in Command.
 
-    PU 07:00-15:00
-    DEL 07:00-15:00
-    Weight - 43,500 lbs
-    Length - 53'
-    Commodity - Pet Feed
-    Rate - $850
-    (accessorials: Tarps required, Coil racks required, Edge protectors required...)
-- Click Reply. Outlook's reply opens with it typed in above your signature. Review and hit Send.
-- Keyboard: Alt+Shift+T replies to the carrier email on screen (change it at chrome://extensions/shortcuts).
-- You can type over the reply in the box before clicking Reply.
+THE BAR
+- The lane, the carrier, what they want, and the load's pickup, delivery, truck, weight, commodity and rate.
+- If they ask for more than your post: the gap, the best offer so far on that load, and counters to click.
+- Max pay from Salesforce is shown to you only. It never goes into a reply.
+- Whether the carrier asked before, and what Salesforce says about them (approved, loads hauled, last lane).
+- Pick an answer: Details, Counter, Accept, Pass, Covered or Ask info. Change the text if you like.
+- Reply opens Outlook's reply with it typed in. Nothing is sent until you press Send.
+- Two loads on one lane: pick the one they mean. Not listed: enter the details once.
 
-WHERE THE LOAD DETAILS COME FROM
-1. SPOTR's own record of every load it posted (the customer's email: hours, weight, length, commodity,
-   posted rate, tarps / coil racks / edge protectors, multi-stops).
-2. Your live posts on DAT One and Truckstop right now (through SPOTR's sign-in), so loads you posted by hand
-   are covered too, and loads that come down (covered) drop out.
-3. Salesforce: every load you built in the last few days (created by you, or you're the sales / client ops /
-   carrier sales rep), read with your normal Salesforce sign-in. Keep a Salesforce tab signed in.
-4. Loads you typed into the bar yourself ("Enter details"), kept 14 days.
+COMMAND (open it from the TRUCKR icon)
+- Every live post with who asked, the best offer, the gap to your post and its Salesforce status.
+- Posts to take down: covered or cancelled in Salesforce, or past pickup.
+- Carrier memory for the last 60 days, and everything you muted. It is kept only in this browser.
 
-SALESFORCE CROSS-CHECK
-- Each post is matched to its Salesforce load (same pickup, and the delivery or any drop matches, within 3 days).
-  The bar shows the load number (click it to open Salesforce), its status and max pay (max pay is never put in a reply).
-- Covered / dispatched / cancelled in Salesforce: the bar says so and the reply becomes
-  "This one has been covered. Thank you!" It also tells you the post should come down.
-- Anything that differs between the post and Salesforce is flagged (weight, rate, pickup date, stops, length,
-  equipment, PU hours). "Use Salesforce details" rewrites the reply from Salesforce.
-- Salesforce has more stops than the post (e.g. Peotone > Morton > Arthur): the reply lists every stop.
-- Loads in Salesforce that aren't on the boards or in SPOTR are answered from Salesforce.
-- Loads posted but not built in Salesforce yet show "not built in Salesforce yet".
-Hours follow the board the carrier saw: a Truckstop inquiry gets your Truckstop hours, DAT gets DAT hours.
+WHERE THE DETAILS COME FROM
+1. Your live posts on DAT One and Truckstop. Edit a post and the reply follows.
+2. SPOTR's record of what it posted (hours, stops, tarps and so on).
+3. Your Salesforce loads (keep Salesforce signed in in Chrome).
+4. Loads you typed into the bar, kept 14 days.
+Hours follow the board the carrier saw.
 
-CARRIER EMAILS TRUCKR READS (from your Carriers folder)
-- DAT One: "Winchester, VA to Mechanicsville, VA for 11/17" + "Pick Up / Drop Off / Trip Miles / From load posted on DAT"
-- Truckstop Go App: "Inquiry about load: Peotone, IL --> Morton, IL by Wed 11/11 on Truckstop Go App" (Origin / Destination / Posted rate)
-- Loadlink: "I saw your load posted on Loadlink from Lomira, WI to Milton, ON"
-- Plain subjects: "Peotone, IL Morton, IL", "Mobile, AL - Brewton, AL", "Brewster, NY (49) Hubbard, OH",
-  "661 mi Gary , IN King , NC 11/12", "[LOAD] - Brewster NY to Hubbard OH", "Load from Masury, OH to Elkhart, IN",
-  "527 Troutdale, OR Oroville, CA 11/2 Flatbed Hotshot 12000 14", even "TROUTDALE TO OROVILLE" or "OR to CA".
-- It also shows the MC #, any offer ("$800", "I can take it for posted rate") and questions (straight thru? rate?).
-- Source: named in the email when it says (DAT / Truckstop / Loadlink). Otherwise from the load: dry van and box
-  truck loads are DAT only, so those inquiries are DAT; a load on one board only = that board.
-- No bar on: your customers' emails, truck lists (Foreway), Highway / Salesforce notices, RFQs, rate cons,
-  POD / BOL / tracking, "Load #131015" updates on booked loads.
+SETTINGS (gear)
+- Replies: greeting, default hours, dates, tarp line, Reply all.
+- Wording: your own words for each kind of answer.
+- Accounts: DAT One, Truckstop, Salesforce and SPOTR sign-ins.
+- "In use on your other computer": TRUCKR waits so it won't sign you out there. "Use it here" switches.
 
-IF IT CAN'T TELL WHICH LOAD
-- The bar shows "Which load is this?" with your closest loads. Pick one.
-- Nothing close: TRUCKR checks DAT, Truckstop and Salesforce again on its own right away; if it's still not
-  there, "Enter details" types the load once.
-
-SYNCING IS AUTOMATIC
-- Every minute while Outlook is open (a full DAT + Truckstop pull every 10 minutes), whenever Outlook, DAT,
-  Truckstop or Salesforce loads in a tab, when you switch to Outlook, and when a carrier asks about a lane
-  TRUCKR doesn't know yet. There is no sync button.
-- Missing rate on a post: the bar asks for it before Reply.
-- "Edit load" changes hours / weight / commodity / rate for that load, and every later reply uses it.
-
-UPDATES (same as SPOTR)
-- New versions are put into Documents\TRUCKR by Claude. Click "Check for updates" in the TRUCKR popup and it
-  switches over (your settings and saved loads are kept). It never updates on its own.
-- "Check for updates" also pulls reply rules from GitHub (ycmxrrow/truckr-updates: rules.json), so new skip rules
-  and accessorial phrases can go live without a new version, and it tells you when GitHub has a newer version.
+UPDATES
+- Click Update in the TRUCKR window. It never updates on its own. Settings and saved loads are kept.

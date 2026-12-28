@@ -1,99 +1,207 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>TRUCKR</title>
+<html lang="en"><head><meta charset="utf-8"><title>TRUCKR</title>
+<link rel="stylesheet" href="pro-theme.css">
 <style>
-  :root{--bg:#1f1f1e;--panel:#2a2927;--line:#3b3a37;--fg:#f3f1ec;--muted:#a9a69e;--fide:#ff5e14;--fide-hi:#ff8a4c;--ok:#4ac26b;--bad:#ff6b6b;color-scheme:dark}
-  body{margin:0;width:600px;font:13px "Segoe UI",system-ui,Arial,sans-serif;color:var(--fg);background:var(--bg)}
-  header{background:#171716;border-bottom:2px solid var(--fide);padding:10px 14px;display:flex;align-items:center;justify-content:space-between}
-  header b{font-size:17px;letter-spacing:1px}header b span.r{color:var(--fide)}
-  .by{font-weight:400;font-size:11px;opacity:.7;letter-spacing:0}
-  section{padding:10px 14px;border-bottom:1px solid var(--line)}
-  h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
-  button{cursor:pointer;border-radius:8px;border:1px solid var(--fide);background:var(--fide);color:#fff;font-weight:600;font-size:12px;padding:5px 12px}
-  button:hover{background:var(--fide-hi);border-color:var(--fide-hi)}
-  button.ghost{background:transparent;color:var(--fide-hi)}
-  input,select{font:13px "Segoe UI",Arial;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px 6px;box-sizing:border-box}
-  input:focus{outline:none;border-color:var(--fide)}
-  .muted{color:var(--muted);font-size:12px}
-  .stat{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px}
-  .pill{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px 9px;font-size:12px}
-  .pill.ok{border-color:#2f7d46;color:#7fdc98}.pill.bad{border-color:#8a2f2f;color:var(--bad)}
-  table{width:100%;border-collapse:collapse;font-size:12px}
-  th{color:var(--muted);text-align:left;font-weight:600;padding:3px 4px;border-bottom:1px solid var(--line)}
-  td{padding:4px;border-bottom:1px solid var(--line);vertical-align:top}
-  .loads{max-height:250px;overflow:auto}
-  .grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
-  .grid label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:var(--muted)}
-  label.chk{flex-direction:row;align-items:center;gap:6px;font-size:12px;color:var(--fg)}
-  #updMsg{display:none;padding:8px 14px;background:rgba(255,94,20,.14);border-bottom:1px solid var(--line);font-size:12px}
-  .icon{background:transparent;border:1px solid var(--line);color:var(--fg);padding:4px 7px;display:inline-flex;align-items:center;justify-content:center}
-  .icon:hover{background:var(--panel);border-color:var(--fide)}
-  .icon svg{width:16px;height:16px;fill:currentColor}
-  .hdr-r{display:flex;gap:8px;align-items:center}
-  .view[hidden]{display:none}
-  .stack{display:flex;flex-direction:column;gap:10px}
-  .stack label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
-  .stack input[type=text],.stack textarea{width:100%}
-  textarea{font:13px "Segoe UI",Arial;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px 6px;box-sizing:border-box;resize:vertical;min-height:44px}
-  textarea:focus{outline:none;border-color:var(--fide)}
-  .stack label.chk{flex-direction:row;align-items:center;gap:8px;font-size:12px;color:var(--fg)}
-  .sub{font-size:11px;color:var(--muted);margin-top:1px}
-  .tabs{display:flex;gap:4px;padding:8px 14px 0;border-bottom:1px solid var(--line)}
-  .tab{background:transparent;border:1px solid transparent;border-bottom:none;border-radius:8px 8px 0 0;color:var(--muted);padding:6px 12px;font-weight:600}
-  .tab:hover{background:var(--panel);border-color:transparent}
-  .tab.on{background:var(--panel);border-color:var(--line);color:var(--fg)}
-  .acct{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--panel);display:flex;flex-direction:column;gap:6px}
-  .acct .h{display:flex;align-items:center;gap:8px}.acct .h b{font-size:13px}.acct .h .sp{flex:1}
-  .acct .who{font-size:12px}.acct .warn{font-size:12px;color:#ffd257}
-  .acct .btns{display:flex;gap:6px;flex-wrap:wrap}
-  .acct .chk{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--fg)}
-  .dot{width:9px;height:9px;border-radius:50%;background:#6b6862;display:inline-block}.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.mid{background:#d9a400}
-  .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .row2 label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--muted)}
-  .row2 input{width:100%}
-  a.pill{color:var(--bad);text-decoration:none;cursor:pointer}
-  ::-webkit-scrollbar{width:10px}::-webkit-scrollbar-thumb{background:var(--line);border-radius:6px}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html{background:var(--pro-bg)}
+  body{margin:0;width:420px;font:400 13px/1.35 var(--pro-font);color:var(--pro-fg)}
+  body.tab{margin:0 auto;min-height:100vh}
+  .muted{color:var(--pro-muted);font-size:12px}
+  a{color:var(--pro-red-hi)}
+
+  button{font:600 12px/1.2 var(--pro-font);cursor:pointer;color:#fff;border-radius:999px;padding:6px 14px;border:1px solid transparent;
+    background:var(--pro-cur) padding-box,var(--pro-cap);box-shadow:var(--pro-cap-sh);transition:box-shadow .15s,filter .15s,border-color .15s,color .15s}
+  button:hover{box-shadow:var(--pro-cap-sh-hi);filter:brightness(1.1)}
+  button:disabled{opacity:.5;cursor:default}
+  button:focus-visible,input:focus-visible{outline:2px solid rgba(255,120,140,.75);outline-offset:1px}
+  button.ghost{background:var(--pro-cur),linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.02));border-color:var(--pro-line2);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);filter:none;color:var(--pro-fg)}
+  button.ghost:hover{border-color:rgba(255,120,140,.5);color:#fff}
+  button.sm{padding:4px 11px;font-size:11.5px}
+  button.link{background:none;border:0;box-shadow:none;padding:2px 0;color:var(--pro-red-hi);font-size:11.5px;filter:none}
+  button.link:hover{color:#fff}
+
+  /* top: sign-ins, wordmark, settings */
+  header{padding:14px 14px 13px;text-align:center}
+  .hrow{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+  .hrow .pro-brand{font-size:20px;padding-left:.22em}
+  .pro-tagline{display:block;margin-top:10px;padding-left:.34em}
+  .sigs{justify-self:start;display:inline-flex;border-radius:999px;border:1px solid rgba(255,190,200,.16);background:linear-gradient(180deg,#1d1d22,#0b0b0d);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);padding:2px}
+  .sig{display:inline-flex;align-items:center;gap:4px;border:0;background:var(--pro-cur);box-shadow:none;padding:4px 5px;font:600 10px/1 var(--pro-font);font-stretch:108%;letter-spacing:.03em;color:var(--pro-soft)}
+  .sig:hover{box-shadow:none;color:#fff;filter:none}
+  .dot{width:6px;height:6px;border-radius:50%;background:#5b5b66;flex:none;display:inline-block}
+  .dot.ok{background:var(--pro-ok);box-shadow:0 0 7px rgba(74,222,128,.85)}
+  .dot.bad{background:var(--pro-red);box-shadow:0 0 7px rgba(227,25,55,.95)}
+  .dot.warn{background:var(--pro-gold);box-shadow:0 0 7px rgba(255,211,107,.7)}
+  .dot.wait{animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{50%{opacity:.35}}
+  button.round{width:30px;height:30px;padding:0;display:grid;place-items:center;color:var(--pro-soft);border-radius:50%;border-color:var(--pro-line2);background:var(--pro-cur),linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.02));box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+  button.round:hover{color:#fff;border-color:rgba(255,120,140,.5);filter:none}
+  #gear{justify-self:end}#back{justify-self:start}
+
+  main{padding:0 14px 14px;display:flex;flex-direction:column;gap:8px}
+  .note{padding:8px 12px;font-size:12px;line-height:1.45;border:1px solid rgba(227,25,55,.4);background:rgba(227,25,55,.14);border-radius:10px}
+  .note.gold{border-color:rgba(255,211,107,.35);background:rgba(255,211,107,.08)}
+  .note button{margin-left:6px;padding:3px 10px;font-size:11px}
+
+  /* the email on screen */
+  .mail{padding:11px 13px 12px}
+  .mh{display:flex;align-items:center;gap:8px}
+  .mh .pro-lab{flex:1}
+  .mh .dot{width:7px;height:7px}
+  .mt{margin-top:6px;font-weight:600;font-size:14.5px;line-height:1.25;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mw{margin-top:3px;color:var(--pro-soft);font-size:12.5px;line-height:1.4}
+  .ms{margin-top:3px;color:var(--pro-muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mb{display:flex;align-items:center;gap:10px;margin-top:9px}
+  kbd{font:600 10.5px/1 var(--pro-font);color:var(--pro-soft);border:1px solid var(--pro-line2);border-radius:5px;background:rgba(255,255,255,.04);padding:3px 6px}
+
+  /* today: CLOSR number tiles */
+  .stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+  .stat{padding:8px 9px 7px}
+  .stat span{display:block;font-weight:600;font-size:8.5px;font-stretch:125%;letter-spacing:.11em;text-transform:uppercase;color:#c4c4cd;white-space:nowrap}
+  .stat b{display:block;font-weight:300;font-stretch:110%;font-size:25px;line-height:1.05;margin-top:4px;letter-spacing:-.01em;font-variant-numeric:tabular-nums;color:#fff}
+  .stat b.long{font-size:18px;line-height:26px}
+  .stat.hot b{background:linear-gradient(180deg,#fff,#ff8c9b 55%,#e31937);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+  /* the drop-down: one glass line, closed when the popup opens */
+  .fold{overflow:hidden}
+  .drop{display:flex;align-items:center;gap:11px;width:100%;text-align:left;padding:9px 13px 9px 12px;border:0;border-radius:13px;background:var(--pro-cur);box-shadow:none;color:var(--pro-fg)}
+  .drop:hover{box-shadow:none;filter:none}
+  .drop:hover .car{color:#fff}
+  .dn{font-size:25px;line-height:1;min-width:30px;text-align:center;color:#fff}
+  .dt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+  .dl{font-weight:700;font-size:10.5px;line-height:1.1;font-stretch:125%;letter-spacing:.14em;text-transform:uppercase;color:#fff}
+  .ds{font-weight:400;font-size:11.5px;line-height:1.2;color:var(--pro-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .car{flex:none;color:var(--pro-red-hi);transition:transform .18s,color .15s}
+  .drop[aria-expanded=true] .car{transform:rotate(180deg)}
+  .flag{flex:none;font-weight:600;font-size:10.5px;color:#fff;border:1px solid rgba(255,107,128,.55);background:rgba(227,25,55,.3);border-radius:4px;padding:2px 7px;box-shadow:0 0 10px rgba(227,25,55,.35)}
+  .flag:empty{display:none}
+  .box{padding:2px 10px 10px;animation:open .18s ease-out}
+  @keyframes open{from{opacity:0;transform:translateY(-4px)}}
+
+  /* a live load */
+  .live{display:flex;flex-direction:column;gap:6px;max-height:330px;overflow:auto;margin-right:-4px;padding-right:4px}
+  .post{position:relative;flex:none;border:1px solid rgba(255,255,255,.07);border-radius:10px;padding:8px 10px 8px 12px;background:rgba(0,0,0,.26);overflow:hidden;cursor:pointer;transition:border-color .15s}
+  .post:hover{border-color:rgba(255,120,140,.4)}
+  .post::before{content:"";position:absolute;left:0;top:0;bottom:0;width:2px;background:#55555f;opacity:.85}
+  .post.asked::before{background:var(--pro-ok)}
+  .post.wait::before{background:var(--pro-gold)}
+  .post.down{border-color:rgba(227,25,55,.42);background:linear-gradient(90deg,rgba(227,25,55,.17),rgba(0,0,0,.24) 60%)}.post.down::before{background:var(--pro-red);opacity:1;box-shadow:0 0 10px var(--pro-red)}
+  .l1{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+  .lane{font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff}
+  .rate{font-weight:500;font-stretch:108%;font-size:16px;line-height:1;color:#fff;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .rate.none{color:var(--pro-muted);font-size:12px;font-weight:400}
+  .l2{margin-top:3px;font-size:11.5px;color:var(--pro-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .l2 b{font-weight:600;color:var(--pro-soft)}.l2 .due{color:var(--pro-gold);font-weight:600}
+  .l3{display:flex;gap:5px;margin-top:7px;align-items:center;flex-wrap:wrap}
+  .pro-chip{font-size:11px;padding:2px 7px}
+  .pro-chip.bd{font-weight:600;letter-spacing:.03em}
+  .note .btns{margin-top:7px}.note .btns button{margin:0}
+  .quiet{color:#7d7d88;font-size:11.5px}
+  .age{margin-left:auto;font-size:11px;color:#7d7d88}
+  .warnline{margin-top:6px;font-size:12px;color:#ffb3be;font-weight:500}
+  .empty{padding:12px;text-align:center;color:var(--pro-muted);font-size:12px;line-height:1.5}
+
+  /* bottom bar: CLOSR's menu capsule */
+  .nav{display:grid;grid-template-columns:1fr 1fr 1fr;border-radius:999px;border:1px solid rgba(255,190,200,.18);background:linear-gradient(180deg,#1f1f24,#0b0b0d 70%);box-shadow:inset 0 1px 0 rgba(255,255,255,.09),0 6px 18px rgba(0,0,0,.45);padding:3px;margin-top:3px}
+  .nav button{font:400 9px/1 var(--pro-word);letter-spacing:.09em;text-transform:uppercase;color:#b9b9c4;padding:9px 4px;background:none;border:1px solid transparent;box-shadow:none;filter:none}
+  .nav button:hover:not(:disabled),.nav button:focus-visible,.nav button.on{color:#fff;background:var(--pro-cur) padding-box,var(--pro-cap);box-shadow:var(--pro-cap-sh);outline:0}
+  .foot{display:flex;justify-content:space-between;color:#7d7d88;font-size:10.5px;padding:0 6px;margin-top:-1px}
+
+  /* settings */
+  .nav.tabs{margin:0 0 2px}
+  .set{padding:13px 14px 14px;display:flex;flex-direction:column;gap:12px}
+  label.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--pro-soft)}
+  .sub{font-weight:400;font-size:11.5px;line-height:1.4;color:var(--pro-muted)}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  input[type=text],textarea{width:100%;font:400 13px/1.4 var(--pro-font);color:var(--pro-fg);background:rgba(0,0,0,.38);border:1px solid var(--pro-line2);border-radius:8px;padding:7px 10px}
+  textarea{resize:vertical;min-height:46px;field-sizing:content;max-height:340px;display:block}
+  input[type=text]:focus,textarea:focus{outline:none;border-color:rgba(255,120,140,.6);box-shadow:0 0 0 3px rgba(227,25,55,.18)}
+  input::placeholder,textarea::placeholder{color:#74747f}
+  input.err{border-color:rgba(255,107,128,.7)}
+  label.chk{display:flex;align-items:flex-start;gap:9px;font-size:12.5px;line-height:1.35;color:var(--pro-fg);cursor:pointer}
+  label.chk input{accent-color:var(--pro-red);margin:1px 0 0;width:14px;height:14px;flex:none}
+  .savebar{position:sticky;bottom:0;z-index:4;margin:0 -14px -14px;padding:10px 14px;display:flex;align-items:center;gap:8px;background:linear-gradient(180deg,rgba(18,18,22,.94),rgba(8,8,10,.97));border-top:1px solid var(--pro-line2);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+  .savebar .muted{flex:1;text-align:right}.savebar .muted.ok{color:var(--pro-ok)}.savebar .muted.warn{color:var(--pro-gold)}
+  .tpl{display:flex;flex-direction:column;gap:6px}
+  .tpl+.tpl{border-top:1px solid var(--pro-line);padding-top:12px}
+  .th{display:flex;align-items:baseline;gap:8px}.th b{font-size:13px;font-weight:600;color:#fff}.th .sub{flex:1}
+  .ins{display:flex;gap:5px;align-items:center}
+  .ins button{padding:2px 8px;font-size:11px;border-radius:5px;font-weight:500;color:var(--pro-soft)}
+  .ins .hint{margin-left:auto;font-size:11px;color:var(--pro-gold)}
+  .acct{border:1px solid rgba(255,255,255,.07);border-radius:10px;background:rgba(0,0,0,.26);padding:10px 12px;display:flex;flex-direction:column;gap:7px}
+  .ah{display:flex;align-items:center;gap:8px}.ah b{font-size:13.5px;font-weight:600;color:#fff;flex:1}
+  .ah label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--pro-soft);cursor:pointer}
+  .ah input{accent-color:var(--pro-red);margin:0}
+  .who{font-size:12.5px;line-height:1.4;color:var(--pro-soft);overflow-wrap:anywhere}.who b{color:#fff;font-weight:600}
+  .warn{font-size:12px;line-height:1.4;color:var(--pro-gold)}
+  .btns{display:flex;gap:6px;flex-wrap:wrap}
+
+  #toast{position:fixed;left:50%;bottom:14px;transform:translate(-50%,20px);opacity:0;transition:.2s;pointer-events:none;padding:8px 16px;font-size:12px;font-weight:600;z-index:9;max-width:392px;width:max-content;text-align:center;border-radius:999px}
+  #toast.on{opacity:1;transform:translate(-50%,0)}
 </style></head>
-<body>
-<header><b>TRUCK<span class="r">R</span> <span class="by">by Collin Morrow</span> <span id="ver" class="by"></span></b>
-  <span class="hdr-r"><button id="upd">Check for updates</button>
-    <button id="gear" class="icon" title="Settings and accounts" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.31.06-.62.06-.94s-.02-.63-.07-.94l2.03-1.58a.5.5 0 0 0 .12-.63l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.74 8.85a.5.5 0 0 0 .12.63l2.03 1.58c-.05.31-.08.63-.08.94s.02.63.07.94l-2.03 1.58a.5.5 0 0 0-.12.63l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.25.42.5.42h3.84c.25 0 .46-.18.49-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.63l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></button></span></header>
-<div id="updMsg"></div>
-<div id="vMain" class="view">
-<section>
-  <h4>Connected</h4>
-  <div class="stat" id="stat"></div>
-  <div style="margin:8px 0"><button id="showBar" class="ghost" title="Alt+Shift+T">Show TRUCKR on this email</button> <span class="muted" id="showMsg"></span></div>
-  <div class="muted" id="syncMsg">Syncs on its own every minute while Outlook is open, and right away when a carrier asks about a lane it doesn't know yet.</div>
-</section>
-</div>
-<div id="vSettings" class="view" hidden>
-<section style="display:flex;align-items:center;gap:10px;border-bottom:none;padding-bottom:0">
-  <button id="back" class="icon" title="Back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg></button>
-  <b style="font-size:14px">Settings</b>
-</section>
-<div class="tabs"><button class="tab" data-tab="reply">Reply settings</button><button class="tab" data-tab="accounts">Accounts</button></div>
-<div id="tAccounts" hidden>
-<section class="stack">
-  <span class="sub">Every DAT One, Truckstop and Salesforce sign-in TRUCKR reads your loads from. TRUCKR reads them itself <b>and</b> through SPOTR, so if one can't reach a board the other still does.</span>
-  <div id="accts" class="stack"></div>
-  <label class="chk"><input type="checkbox" id="sfTeam"> Salesforce: when a post matches none of your loads, check teammates' loads on that lane too</label>
-  <label class="chk"><input type="checkbox" id="hiddenPage"> Check DAT and Truckstop without opening tabs (a hidden page borrows your sign-in for a moment)</label>
-  <div style="display:flex;gap:8px;align-items:center"><button id="checkAll">Check all sign-ins</button><span class="muted" id="acctMsg"></span></div>
-</section>
-</div>
-<div id="tReply">
-<section class="stack">
-  <label>Greeting<input type="text" id="greeting"><span class="sub">First line of every reply.</span></label>
-  <label>Default pickup hours (when a load has none)<input type="text" id="puHours" placeholder="07:00-15:00"></label>
-  <label>Default delivery hours (when a load has none)<input type="text" id="delHours" placeholder="07:00-15:00"></label>
-  <label>Reply when a load is covered or cancelled<textarea id="coveredText" rows="2"></textarea></label>
-  <label class="chk"><input type="checkbox" id="showDates"> Put the date on PU / DEL lines</label>
-  <label class="chk"><input type="checkbox" id="noTarpLine"> Open deck with no tarps: add "No tarps - strap n go"</label>
-  <label class="chk"><input type="checkbox" id="replyAll"> Use Reply all (default: Reply)</label>
-  <div style="display:flex;gap:8px;align-items:center;margin-top:4px"><button id="save">Save</button><button id="reset" class="ghost">Reset to defaults</button><span class="muted" id="saved"></span></div>
-</section>
-</div>
-</div>
+<body class="pro-room">
+<header class="pro-grid">
+  <div class="hrow">
+    <div class="sigs" id="sigs">
+      <button class="sig" id="sig-dat"><span class="dot wait"></span>DAT</button>
+      <button class="sig" id="sig-truckstop"><span class="dot wait"></span>TS</button>
+      <button class="sig" id="sig-salesforce"><span class="dot wait"></span>SF</button>
+    </div>
+    <button id="back" class="round" title="Back" aria-label="Back" hidden><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M14.5 5.5 8 12l6.5 6.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <span class="pro-brand">TRUCKR</span>
+    <button id="gear" class="round" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M19.14 12.94a7.14 7.14 0 0 0 .05-.94 7.14 7.14 0 0 0-.05-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.61-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54A.5.5 0 0 0 13.9 2h-3.8a.5.5 0 0 0-.5.42l-.36 2.54c-.58.24-1.12.55-1.62.94l-2.39-.96a.5.5 0 0 0-.61.22L2.7 8.48a.5.5 0 0 0 .12.64l2.03 1.58a7.4 7.4 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.61.22l2.39-.96c.5.39 1.04.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.8c.25 0 .46-.18.5-.42l.36-2.54c.58-.24 1.12-.55 1.62-.94l2.39.96c.22.09.48 0 .61-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7Z"/></svg></button>
+  </div>
+  <span class="pro-tagline" id="tagline">Carrier reply command</span>
+</header>
+
+<main id="vMain">
+  <div id="updMsg" class="note" hidden></div>
+  <div id="awayMsg" class="note gold" hidden></div>
+  <section class="mail pro-card" id="mail" aria-live="polite">
+    <div class="mh"><span class="pro-lab">This email</span><span class="dot wait" id="mailDot"></span></div>
+    <div class="mt" id="mailT">Reading the open email…</div>
+    <div class="mw" id="mailW" hidden></div>
+    <div class="ms" id="mailS" hidden></div>
+    <div class="mb" id="mailB" hidden></div>
+  </section>
+  <section class="stats" id="stats" aria-label="Today"></section>
+  <section class="fold pro-card">
+    <button class="drop" id="liveBtn" aria-expanded="false" aria-controls="liveBox"><span class="pro-num dn" id="liveN">0</span><span class="dt"><span class="dl">Live posts</span><span class="ds" id="liveSub"></span></span><span class="flag" id="liveFlag"></span><svg class="car" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.2 4.2 6 8l3.8-3.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="box" id="liveBox" hidden><div class="live" id="live"></div></div>
+  </section>
+  <nav class="nav"><button id="navCmd">Command</button><button id="navSet">Settings</button><button id="upd">Update</button></nav>
+  <div class="foot"><span id="ver"></span><span id="tick"></span></div>
+</main>
+
+<main id="vSettings" hidden>
+  <nav class="nav tabs" role="tablist"><button role="tab" data-tab="reply">Replies</button><button role="tab" data-tab="wording">Wording</button><button role="tab" data-tab="accounts">Accounts</button></nav>
+  <section id="tReply" class="set pro-card">
+    <label class="f">Greeting<input type="text" id="greeting"><span class="sub">First line of every reply.</span></label>
+    <div class="two">
+      <label class="f">Default pickup hours<input type="text" id="puHours" placeholder="07:00-15:00"></label>
+      <label class="f">Default delivery hours<input type="text" id="delHours" placeholder="07:00-15:00"></label>
+    </div>
+    <span class="sub" style="margin-top:-6px">Used only when a load has no hours of its own.</span>
+    <label class="f">When a load is covered or cancelled<textarea id="coveredText" rows="2"></textarea></label>
+    <label class="chk"><input type="checkbox" id="showDates"><span>Put the date on the PU and DEL lines</span></label>
+    <label class="chk"><input type="checkbox" id="noTarpLine"><span>Open deck with no tarps: add "No tarps - strap n go"</span></label>
+    <label class="chk"><input type="checkbox" id="replyAll"><span>Use Reply all<span class="sub" style="display:block">Off: only the person who asked gets the reply.</span></span></label>
+  </section>
+  <section id="tWording" class="set pro-card" hidden></section>
+  <section id="tAccounts" class="set pro-card" hidden>
+    <span class="sub">The sign-ins TRUCKR reads your loads from. It reads them itself and through SPOTR, so if one can't reach a board the other still does.</span>
+    <div id="accts" class="set" style="padding:0;gap:8px"></div>
+    <label class="chk"><input type="checkbox" id="sfTeam"><span>Check teammates' Salesforce loads too<span class="sub" style="display:block">Only when a post matches none of your own loads.</span></span></label>
+    <label class="chk"><input type="checkbox" id="hiddenPage"><span>Check DAT and Truckstop without opening tabs<span class="sub" style="display:block">A hidden page borrows your sign-in for a moment.</span></span></label>
+    <div class="btns" style="align-items:center"><button id="checkAll">Check all sign-ins</button><span class="muted" id="acctMsg" style="flex:1"></span></div>
+  </section>
+  <div class="savebar" id="savebar"><button id="save">Save</button><button id="reset" class="ghost">Reset to defaults</button><span class="muted" id="saved" role="status"></span></div>
+</main>
+<div id="toast" class="pro-glass" role="status"></div>
 <script src="lib/truckr.js"></script>
+<script src="lib/pro-data.js"></script>
+<script src="lib/pro-pages.js"></script>
+<script src="lib/pro-glow.js"></script>
 <script src="popup.js"></script>
 </body></html>

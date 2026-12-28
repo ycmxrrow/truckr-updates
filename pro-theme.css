@@ -1,0 +1,77 @@
+/* TRUCKR theme: the same fonts, colors, glass and tiles CLOSR uses. Every extension page links this file.
+   (content/bar.js draws the bar inside Outlook in its own shadow root, so it carries a matching copy of the tokens.) */
+@font-face{font-family:"TRUCKR Michroma";src:url(fonts/michroma.woff2) format("woff2");font-display:block}
+@font-face{font-family:"TRUCKR Saira";src:url(fonts/saira.woff2) format("woff2");font-weight:100 900;font-stretch:50% 125%;font-display:block}
+:root{
+  --pro-bg:#08080a;--pro-panel:#111116;--pro-raise:#18181f;--pro-line:rgba(255,255,255,.08);--pro-line2:rgba(255,255,255,.13);
+  --pro-fg:#f4f4f6;--pro-soft:#cfcfd8;--pro-muted:#a3a3ae;--pro-red:#e31937;--pro-red-hi:#ff5d73;--pro-gold:#ffd36b;
+  --pro-ok:#4ade80;--pro-bad:#ff6b80;--pro-red-soft:rgba(227,25,55,.14);
+  --pro-word:"TRUCKR Michroma","Eurostile","Arial Black",sans-serif;
+  --pro-hfont:"TRUCKR Saira","Arial Narrow",Arial,sans-serif;--pro-head:var(--pro-hfont);
+  --pro-font:"TRUCKR Saira",system-ui,-apple-system,Arial,sans-serif;--pro-body:var(--pro-font);
+  /* light that follows the cursor (lib/pro-glow.js sets --mx / --my) */
+  --pro-cur:radial-gradient(70px circle at var(--mx,-200px) var(--my,-200px),rgba(255,255,255,.20),transparent 70%);
+  /* CLOSR's top-tab capsule: clear red glass, bright rim, a glint along the bottom edge */
+  --pro-cap:linear-gradient(180deg,#75474f 0%,#5a323a 24%,#421f26 50%,#401a21 66%,#5a1824 100%) padding-box,
+    linear-gradient(90deg,transparent 12%,#fff 40%,transparent 66%) 0 100%/100% 50% no-repeat border-box,
+    linear-gradient(100deg,#c0858e,#dba6ad 30%,#f07b8a 74%,#a53342) border-box;
+  --pro-cap-sh:0 0 12px rgba(227,25,55,.38),0 4px 12px rgba(0,0,0,.4);
+  --pro-cap-sh-hi:0 0 20px rgba(227,25,55,.62),0 4px 14px rgba(0,0,0,.4);
+  --pro-card:linear-gradient(160deg,rgba(255,255,255,.055),rgba(255,255,255,.016) 60%,rgba(227,25,55,.035));
+  --pro-card-sh:inset 0 1px 0 rgba(255,255,255,.07),0 10px 26px rgba(0,0,0,.32);
+  color-scheme:dark;
+}
+/* CLOSR's room light: red top left, a little warmth up top, blue on the right, violet below */
+.pro-room{background:
+  radial-gradient(60% 420px at 4% 0,rgba(227,25,55,.20),transparent 70%),
+  radial-gradient(40% 260px at 50% 0,rgba(190,90,30,.09),transparent 70%),
+  radial-gradient(45% 520px at 98% 22%,rgba(60,90,220,.13),transparent 72%),
+  radial-gradient(50% 420px at 50% 100%,rgba(90,60,200,.10),transparent 72%),var(--pro-bg)}
+/* the faint blueprint grid behind CLOSR's title */
+.pro-grid{position:relative;isolation:isolate}
+.pro-grid::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px) 0 0/100% 22px,linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px) 0 0/22px 100%;
+  -webkit-mask-image:radial-gradient(ellipse 62% 95% at 50% 25%,#000,transparent 78%);mask-image:radial-gradient(ellipse 62% 95% at 50% 25%,#000,transparent 78%)}
+
+/* wordmark */
+.pro-brand{font-family:var(--pro-word);font-weight:400;letter-spacing:.22em;color:#f6f6f8;line-height:1;text-transform:uppercase;
+  text-shadow:0 0 16px rgba(227,25,55,.55),0 0 34px rgba(227,25,55,.28)}
+.pro-tagline{font:600 9px/1 var(--pro-font);font-stretch:125%;letter-spacing:.34em;text-transform:uppercase;color:var(--pro-red);filter:brightness(1.18)}
+
+/* primary: the red glass capsule */
+.pro-glass{border:1px solid transparent;background:var(--pro-cur) padding-box,var(--pro-cap);box-shadow:var(--pro-cap-sh);color:#fff;border-radius:999px;
+  text-shadow:0 1px 2px rgba(0,0,0,.55)}
+button.pro-glass,a.pro-glass{cursor:pointer;font:700 12px/1.2 var(--pro-font);font-stretch:112%;letter-spacing:.06em;padding:7px 16px;text-decoration:none;display:inline-block;transition:box-shadow .15s,filter .15s}
+button.pro-glass:hover,a.pro-glass:hover{box-shadow:var(--pro-cap-sh-hi);filter:brightness(1.12)}
+/* quiet: clear glass */
+.pro-ghost{background:var(--pro-cur),linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.02));border:1px solid var(--pro-line2);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08);color:var(--pro-fg);border-radius:9px}
+.pro-ghost:hover{border-color:rgba(255,120,140,.5);color:#fff}
+
+/* type */
+.pro-h{font-family:var(--pro-font);font-weight:700;font-stretch:112%;text-transform:uppercase;letter-spacing:.1em;color:var(--pro-fg)}
+.pro-lab{font:700 10px/1.2 var(--pro-font);font-stretch:125%;letter-spacing:.17em;text-transform:uppercase;color:var(--pro-red-hi)}
+.pro-eyebrow{font:700 10px/1.2 var(--pro-font);font-stretch:125%;letter-spacing:.17em;text-transform:uppercase;color:var(--pro-gold)}
+.pro-num{font-family:var(--pro-font);font-weight:300;font-stretch:110%;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+
+/* chips */
+.pro-chip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--pro-line2);background:rgba(255,255,255,.025);border-radius:4px;padding:2px 8px;font-size:12px;color:var(--pro-soft);white-space:nowrap}
+.pro-chip.red{border-color:rgba(227,25,55,.45);background:rgba(227,25,55,.2);color:#fff;font-weight:600}
+.pro-chip.gold{border-color:rgba(255,211,107,.35);background:rgba(255,211,107,.09);color:var(--pro-gold)}
+.pro-chip.ok{border-color:rgba(74,222,128,.38);background:rgba(74,222,128,.1);color:#8ff0b2}
+.pro-chip.bad{border-color:rgba(255,107,128,.42);background:rgba(227,25,55,.16);color:#ffb3be}
+.pro-chip.dim{color:var(--pro-muted)}
+
+/* cards: clear glass with a thin colored light along the top edge */
+.pro-card{position:relative;background:var(--pro-card);border:1px solid var(--pro-line);border-radius:14px;box-shadow:var(--pro-card-sh)}
+.pro-card::before{content:"";position:absolute;left:14px;right:14px;top:-1px;height:1px;pointer-events:none;
+  background:linear-gradient(90deg,transparent,rgba(227,25,55,.75) 34%,rgba(90,110,255,.45) 64%,transparent)}
+/* number tiles, tinted by --hue like CLOSR's home row */
+.pro-tile{--hue:352;position:relative;overflow:hidden;border-radius:11px;border:1px solid hsla(var(--hue),70%,60%,.22);
+  background:linear-gradient(160deg,hsla(var(--hue),70%,45%,.20),rgba(255,255,255,.02) 60%);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 8px 20px rgba(0,0,0,.3)}
+.pro-tile::before{content:"";position:absolute;left:10px;right:10px;top:0;height:1px;background:linear-gradient(90deg,transparent,hsla(var(--hue),90%,65%,.95),transparent)}
+
+::selection{background:rgba(227,25,55,.45)}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:rgba(255,255,255,.13);border-radius:6px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(227,25,55,.5);border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-track{background:transparent}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

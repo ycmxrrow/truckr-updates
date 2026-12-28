@@ -1,29 +1,51 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Update TRUCKR</title>
+<html lang="en"><head><meta charset="utf-8"><title>Update TRUCKR</title>
+<link rel="icon" href="icons/32.png">
+<link rel="stylesheet" href="pro-theme.css">
 <style>
-  :root{--bg:#1f1f1e;--panel:#2a2927;--line:#3b3a37;--fg:#f3f1ec;--muted:#a9a69e;--fide:#ff5e14;--fide-hi:#ff8a4c;--ok:#7fdc98;--bad:#ff6b6b;color-scheme:dark}
-  body{margin:0;font:14px "Segoe UI",system-ui,Arial,sans-serif;color:var(--fg);background:var(--bg)}
-  main{max-width:620px;margin:40px auto;padding:0 16px}
-  h1{font-size:20px;letter-spacing:1px;margin:0 0 4px}h1 span{color:var(--fide)}
-  .card{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--fide);border-radius:10px;padding:16px 18px;margin-top:16px}
-  button{cursor:pointer;border-radius:8px;border:1px solid var(--fide);background:var(--fide);color:#fff;font-weight:600;font-size:14px;padding:8px 18px}
-  button:hover{background:var(--fide-hi)}button:disabled{opacity:.5;cursor:default}
-  .muted{color:var(--muted);font-size:13px}.ok{color:var(--ok)}.bad{color:var(--bad)}
-  code{background:#171716;padding:1px 6px;border-radius:5px}
-  #log{margin-top:12px;font:12px Consolas,monospace;color:var(--muted);white-space:pre-wrap}
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html{background:var(--pro-bg)}
+  body{margin:0;font:400 14px/1.45 var(--pro-font);color:var(--pro-fg);min-height:100vh}
+  main{max-width:620px;margin:0 auto;padding:0 16px 60px}
+  .ttl{text-align:center;padding:44px 16px 26px}
+  .ttl h1{font-size:30px;margin:0;padding-left:.22em}
+  .ttl .pro-tagline{display:block;margin-top:13px;font-size:10.5px;padding-left:.34em}
+  .pro-card{padding:17px 19px 18px;margin-top:14px}
+  .pro-lab{display:block;margin-bottom:9px}
+  button{cursor:pointer;border-radius:999px;border:1px solid transparent;background:var(--pro-cur) padding-box,var(--pro-cap);color:#fff;font:600 13px/1.2 var(--pro-font);padding:9px 20px;box-shadow:var(--pro-cap-sh);transition:box-shadow .15s,filter .15s,border-color .15s}
+  button:hover{box-shadow:var(--pro-cap-sh-hi);filter:brightness(1.1)}button:disabled{opacity:.5;cursor:default}
+  button.ghost{background:var(--pro-cur),linear-gradient(180deg,rgba(255,255,255,.075),rgba(255,255,255,.02));border-color:var(--pro-line2);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);filter:none}
+  button.ghost:hover{border-color:rgba(255,120,140,.5)}
+  button:focus-visible,input:focus-visible{outline:2px solid rgba(255,120,140,.75);outline-offset:1px}
+  #msg{font-size:17px;font-weight:600;line-height:1.35}
+  #msg.ok{color:var(--pro-ok)}#msg.bad{color:var(--pro-bad);font-size:14.5px;font-weight:500}
+  .muted{color:var(--pro-muted);font-size:13px}
+  #vers{margin-top:3px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.row:not(:has(>:not([hidden]))){display:none}
+  #hint{margin-top:11px}#hint:empty{display:none}
+  code{background:#0d0d11;border:1px solid var(--pro-line);padding:1px 6px;border-radius:5px;font:inherit;font-size:12.5px}
+  input{flex:1;min-width:220px;font:400 13px var(--pro-font);background:rgba(0,0,0,.38);color:var(--pro-fg);border:1px solid var(--pro-line2);border-radius:8px;padding:8px 11px}
+  input:focus{outline:none;border-color:rgba(255,120,140,.6);box-shadow:0 0 0 3px rgba(227,25,55,.18)}input::placeholder{color:#74747f}
+  .bar{height:4px;border-radius:3px;background:rgba(255,255,255,.07);overflow:hidden;margin-top:14px}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--pro-red),var(--pro-red-hi));transition:width .15s}
+  #log{margin-top:10px;font-size:12px;color:var(--pro-muted)}#log:empty{display:none}
 </style></head>
-<body><main>
-  <h1>TRUCK<span>R</span> <span class="muted" style="letter-spacing:0;font-size:13px;color:var(--muted)">update</span></h1>
-  <div class="muted" id="vers"></div>
-  <div class="card">
-    <div id="msg">Checking GitHub…</div>
-    <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button id="go" hidden>Update now</button><button id="link" hidden>Choose my TRUCKR folder</button></div>
-    <div class="muted" id="hint" style="margin-top:10px"></div>
+<body class="pro-room">
+<div class="ttl pro-grid"><h1 class="pro-brand">TRUCKR</h1><span class="pro-tagline">Update</span></div>
+<main>
+  <section class="pro-card">
+    <div id="msg" role="status">Checking GitHub…</div>
+    <div class="muted" id="vers"></div>
+    <div class="row"><button id="go" hidden>Update now</button><button id="link" class="ghost" hidden>Choose my TRUCKR folder</button><button id="again" class="ghost" hidden>Check again</button></div>
+    <div class="muted" id="hint"></div>
+    <div class="bar" id="bar" hidden><i></i></div>
     <div id="log"></div>
-  </div>
-  <div class="card">
-    <b>GitHub key</b> <span class="muted">(read-only, needed once the update repository is private)</span>
-    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><input id="key" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false" style="flex:1;min-width:220px;background:#171716;color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 10px"><button id="keySave">Save key</button></div>
-    <div class="muted" id="keySt" style="margin-top:8px"></div>
-  </div>
-</main><script src="update.js"></script></body></html>
+  </section>
+  <section class="pro-card">
+    <span class="pro-lab">GitHub key</span>
+    <div class="muted">Read-only. Only needed if the update files are private.</div>
+    <div class="row" style="margin-top:11px"><input id="key" type="password" placeholder="github_pat_..." autocomplete="off" spellcheck="false" aria-label="GitHub key"><button id="keySave" class="ghost">Save key</button></div>
+    <div class="muted" id="keySt" style="margin-top:9px"></div>
+  </section>
+</main><script src="lib/pro-glow.js"></script><script src="update.js"></script></body></html>
