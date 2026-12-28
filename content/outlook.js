@@ -1,6 +1,6 @@
-/* TRUCKR — Outlook on the web: when a carrier emails about one of your posted loads, a TRUCKR bar shows above
-   the message with the reply already written from that load (PU / DEL / Weight / Length / Commodity / Rate + accessorials).
-   One click on Reply opens Outlook's reply with it typed in. */
+/* TRUCKR Pro: Outlook on the web. When a carrier's first email about one of your posted loads is open, a bar goes above it.
+   This file watches Outlook, reads the open email, asks TR.gate whether it is a carrier's first email about a post, and types the reply.
+   The bar itself is drawn by content/bar.js (TRBAR.mount). Nothing is ever sent from here: you press Send in Outlook. */
 (function () {
   'use strict';
   if (window.__truckrOutlook) { try { window.__truckrOutlook.stop(); } catch (e) { /* old copy */ } }
@@ -8,103 +8,177 @@
   const alive = () => { try { return !!chrome.runtime.id; } catch (e) { return false; } };
   const EMAIL_RE = /[\w.+'-]+@[\w-]+(?:\.[\w-]+)+/;
   const BODY_SEL = 'div[aria-label="Message body"], div[aria-label="Message Body"], div[id^="UniqueMessageBody"]';
+  const OURS = /@(?:[\w-]+\.)*fidefreight\.com$/i;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const send = msg => { try { return Promise.resolve(chrome.runtime.sendMessage(msg)).catch(() => null); } catch (e) { return Promise.resolve(null); } };
 
-  let BOOK = [], SETTINGS = Object.assign({}, TR.DEFAULTS), CUSTOMERS = [], STATUS = null, bookGen = 0;
+  // ---------- what the background keeps for this page ----------
+  let BOOK = [], SETTINGS = Object.assign({}, TR.DEFAULTS), CUSTOMERS = [], STATUS = null, MUTED = { convs: {}, senders: {} }, LOG = [], gen = 0;
+  const logFns = new Set();
+  const setMuted = v => { MUTED = Object.assign({ convs: {}, senders: {} }, v || {}); };
   // the book is read straight from TRUCKR's storage (instant); the background keeps it fresh and this page hears every change
   async function loadBook(nudge) {
     try {
-      const r = await chrome.storage.local.get(['book', 'bookAt', 'bookStatus', 'settings', 'customers', 'rules']);
-      BOOK = r.book || []; SETTINGS = Object.assign({}, TR.DEFAULTS, r.settings || {}); CUSTOMERS = r.customers || []; STATUS = r.bookStatus || null; if (r.rules) TR.setRules(r.rules); bookGen++;
-      if (nudge !== false && (!r.bookAt || Date.now() - r.bookAt > 90000)) chrome.runtime.sendMessage({ type: 'GET_BOOK' }).catch(() => {}); // stale: background syncs, the change arrives here
+      const r = await chrome.storage.local.get(['book', 'bookAt', 'bookStatus', 'settings', 'customers', 'rules', 'muted', 'carrierLog']);
+      BOOK = r.book || []; SETTINGS = Object.assign({}, TR.DEFAULTS, r.settings || {}); CUSTOMERS = r.customers || []; STATUS = r.bookStatus || null; setMuted(r.muted); LOG = r.carrierLog || []; if (r.rules) TR.setRules(r.rules); gen++;
+      if (nudge !== false && (!r.bookAt || Date.now() - r.bookAt > 90000)) send({ type: 'GET_BOOK' }); // stale: background syncs, the change arrives here
     } catch (e) { /* extension reloading */ }
   }
   let lastBookSig = '';
-  const onStore = ch => {
-    if (!(ch.book || ch.settings || ch.rules || ch.customers)) return;
-    if (ch.book && !ch.settings && !ch.rules && !ch.customers) { const sig = JSON.stringify(ch.book.newValue || []); if (sig === lastBookSig) return; lastBookSig = sig; } // same loads as before: leave the bars alone
-    loadBook(false).then(() => { document.querySelectorAll('truckr-bar').forEach(b => { b.dataset.k = ''; }); kick(); });
+  const onStore = (ch, area) => {
+    if (area && area !== 'local') return;
+    if (ch.carrierLog) { LOG = ch.carrierLog.newValue || []; logFns.forEach(f => { try { f(LOG); } catch (e) { logFns.delete(f); } }); }
+    if (ch.bookStatus) STATUS = ch.bookStatus.newValue || null;
+    if (ch.doneThreads && !ch.doneThreads.newValue) Object.keys(DONE).forEach(k => delete DONE[k]);
+    if (!(ch.book || ch.settings || ch.rules || ch.customers || ch.muted)) return;
+    if (ch.book && !ch.settings && !ch.rules && !ch.customers && !ch.muted) { const sig = JSON.stringify(ch.book.newValue || []); if (sig === lastBookSig) return; lastBookSig = sig; } // same loads as before: leave the bars alone
+    loadBook(false).then(kick);
   };
   chrome.storage.onChanged.addListener(onStore);
 
   // ---------- reading the open message ----------
+  const inEditor = e => e.isContentEditable || !!e.closest('[contenteditable="true"], [contenteditable=""], [role="textbox"]');
   function bodies() {
-    const els = [...document.querySelectorAll(BODY_SEL)];
-    const reading = els.filter(e => !e.isContentEditable && !e.closest('[contenteditable="true"], [contenteditable=""], [role="textbox"]'));
-    return reading.filter(e => !reading.some(o => o !== e && o.contains(e))).filter(e => { const r = e.getBoundingClientRect(); return r.height > 0 && r.bottom > -innerHeight && r.top < innerHeight * 2; });
+    const reading = [...document.querySelectorAll(BODY_SEL)].filter(e => !inEditor(e));
+    return reading.filter(e => !reading.some(o => o !== e && o.contains(e))).filter(e => {
+      const r = e.getBoundingClientRect(), p = e.parentElement && e.parentElement.getBoundingClientRect(); // an empty email has no height of its own
+      return (r.height > 0 || (p && p.width > 0 && r.width > 0)) && r.bottom > -innerHeight && r.top < innerHeight * 2; });
   }
+  // Outlook lists every message of the conversation, folded or not, as MSG_…_FROM. Folded ones have no text box, only a name ("You" for yours).
+  const FROMS = '[id^="MSG_"][id$="_FROM"]';
+  const paneOf = body => body.closest('#ReadingPaneContainerId') || body.closest('[role="main"]');
+  const fromOf = body => { const pane = paneOf(body); if (!pane) return null; let hit = null; for (const f of pane.querySelectorAll(FROMS)) { if (above(f, body) && !f.closest(BODY_SEL)) hit = f; else if (hit) break; } return hit; };
+  // A reply's signature sits in a second text box of the same message. It is not another email: only the first box counts, the rest is read with it.
+  const REST = new WeakMap();
+  function messages() {
+    const first = new Map(), out = [];
+    for (const b of bodies()) { const f = fromOf(b); if (f && first.has(f)) { REST.get(first.get(f)).push(b); continue; } if (f) first.set(f, b); REST.set(b, []); out.push(b); }
+    return out;
+  }
+  const textOf = body => [body, ...(REST.get(body) || [])].map(b => b.innerText || '').join('\n');
+  const above = (c, body) => !body.contains(c) && !!(c.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const isRecipient = (c, loose) => { let a = c; for (let k = 0; k < 5 && a; k++, a = a.parentElement) { const t = (a.textContent || '').trim(); if (t.length < 800 && (loose ? /^(?:to|cc|bcc)\b/i : /^(?:to|cc|bcc)\s*:/i).test(t) || /_(?:TO|CC|BCC)$/i.test(a.id || '')) return true; } return false; };
   function senderFor(body) {
-    const isRecipient = c => { let a = c; for (let k = 0; k < 5 && a; k++, a = a.parentElement) { const t = (a.textContent || '').trim(); if (t.length < 800 && /^(to|cc|bcc)\s*:/i.test(t)) return true; } return false; };
     let n = body;
     for (let i = 0; i < 14 && n; i++) {
       n = n.parentElement; if (!n) break;
-      const cands = [...n.querySelectorAll('[title*="@"], [aria-label*="@"], span, button, a')]
-        .filter(c => !body.contains(c) && !c.closest(BODY_SEL) && (c.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING)).reverse();
+      const cands = [...n.querySelectorAll('[title*="@"], [aria-label*="@"], span, button, a')].filter(c => above(c, body) && !c.closest(BODY_SEL)).reverse();
       for (const c of cands) {
         const tc = c.textContent || '';
         const t = (c.getAttribute('title') || '') + ' ' + (c.getAttribute('aria-label') || '') + ' ' + (!c.children.length || (tc.length < 120 && /<[^<>@\s]+@[^<>\s]+>/.test(tc)) ? tc : '');
         const m = t.match(EMAIL_RE);
         if (!m || isRecipient(c)) continue;
         const nm = (c.getAttribute('aria-label') || c.textContent || '').replace(/<.*?>|\[.*?\]/g, '').replace(EMAIL_RE, '').replace(/^(from)\s*:?/i, '').trim();
-        return { email: m[0].toLowerCase(), name: nm.length < 60 ? nm : '' };
+        return { email: m[0].toLowerCase(), name: nm.length < 60 ? nm : '', el: c };
       }
     }
-    return { email: '', name: '' };
+    return { email: '', name: '', el: null };
   }
   function subjectFor(body) {
     let n = body;
     for (let i = 0; i < 14 && n; i++) {
       n = n.parentElement; if (!n) break;
       const hs = [...n.querySelectorAll('[role="heading"], [id*="subject" i], [class*="subject" i]')]
-        .filter(h => !body.contains(h) && (h.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING) && (h.textContent || '').trim().length && (h.textContent || '').length < 200 && !/@/.test(h.textContent));
+        .filter(h => above(h, body) && (h.textContent || '').trim().length && (h.textContent || '').length < 200 && !/@/.test(h.textContent));
       // Outlook marks the From / To / date lines as headings too ("Wed 11/11/2026 4:01 PM"): the subject is the one Outlook ids as *_SUBJECT, else the last heading that isn't a header line
       const subj = hs.filter(h => /_SUBJECT$/i.test(h.id || ''));
-      if (subj.length) return subj[subj.length - 1].textContent.trim();
+      if (subj.length) return { text: subj[subj.length - 1].textContent.trim(), el: subj[subj.length - 1] };
       const rest = hs.filter(h => !/_(FROM|TO|CC|BCC|DATETIME|SENDER)$/i.test(h.id || '') && !/^\s*(to|cc|bcc|from)\s*:/i.test(h.textContent) && !/^\s*(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,?\s+\d{1,2}\/\d{1,2}\/\d{2,4}|^\s*\d{1,2}\/\d{1,2}\/\d{2,4}\s+\d{1,2}:\d{2}|^\s*\d{1,2}:\d{2}\s*(?:am|pm)\s*$/i.test(h.textContent));
-      if (rest.length) return rest[rest.length - 1].textContent.trim();
+      if (rest.length) return { text: rest[rest.length - 1].textContent.trim(), el: rest[rest.length - 1] };
     }
-    return '';
+    return { text: '', el: null };
   }
-
-  // a thread you've already answered (or a reply in any thread: "RE:") never opens TRUCKR on its own.
-  // Alt+Shift+T or the popup's "Show on this email" brings it back for that one conversation.
-  const REPLY_SUBJ = /^\s*(?:re|aw|sv|antw|odp|r)\s*:/i;
-  const DONE = {}, FORCED = new Set();
-  // remembered per carrier: DAT's subject ("New London, OH to Benton Hbr, MI for 12/01") is the same for every carrier who asks
-  const doneKey = (conv, who) => conv && who ? conv + '|' + String(who).toLowerCase() : '';
-  chrome.storage.local.get('doneThreads').then(r => Object.assign(DONE, (r && r.doneThreads) || {})).catch(() => {});
-  let doneT = null;
-  const markDone = conv => {
-    if (!conv || DONE[conv]) return; DONE[conv] = Date.now();
-    clearTimeout(doneT); doneT = setTimeout(async () => { try { const { doneThreads = {} } = await chrome.storage.local.get('doneThreads'); const all = Object.assign(doneThreads, DONE); Object.keys(all).forEach(k => { if (Date.now() - all[k] > 30 * 864e5) delete all[k]; }); await chrome.storage.local.set({ doneThreads: all }); } catch (e) { /* */ } }, 1500);
-  };
-  const REPLIED_RE = /From:\s*Collin Morrow|collin@fidefreight\.com>?\s*(?:\n|.){0,40}?wrote:|Collin Morrow\s*<?collin@fidefreight\.com>?\s*wrote:|On .{4,80}Collin Morrow.{0,60}wrote:/i;
+  // What else is in this conversation, read from Outlook's own list of messages: did you answer, and did anyone write before this one?
+  // Outlook drops the "RE:" from the subject it shows, so this is how a thread is told from a first email.
+  function threadOf(body) {
+    const none = { n: 0, you: false, others: false }; const pane = paneOf(body), mine = fromOf(body); if (!pane || !mine) return none;
+    const who = f => { const l = f.querySelector('[aria-label^="From:" i]'); return ((l && l.getAttribute('aria-label')) || f.textContent || '').replace(/^\s*from\s*:\s*/i, '').replace(/<.*$/, '').trim().toLowerCase(); };
+    const isYou = f => /^you$/i.test((f.textContent || '').trim()) || who(f) === 'collin morrow';
+    const draft = f => { let a = f; for (let i = 0; i < 7 && a && a !== pane; i++, a = a.parentElement) { if (a.querySelectorAll(FROMS).length > 1) return false; if (a.querySelector('[contenteditable="true"]') || /\[draft\]/i.test((a.textContent || '').slice(0, 300))) return true; } return false; };
+    const all = [...pane.querySelectorAll(FROMS)].filter(f => !f.closest(BODY_SEL)), me = who(mine);
+    const box = boxOf(mine, pane);
+    const replied = [...box.querySelectorAll('[id^="infoBar"]')].some(e => /^\s*you replied\b/i.test(e.textContent || ''));   /* Outlook's own "You replied on ..." line */
+    const rest = all.filter(f => f !== mine && !draft(f));
+    return { n: all.length, you: !isYou(mine) && (replied || rest.some(isYou)), others: rest.some(f => !isYou(f) && who(f) !== me) };
+  }
   // when a message was sent (Outlook's date line above the body), for picking the carrier's first email in a thread
   function mailTime(body) {
     let n = body;
     for (let i = 0; i < 14 && n; i++) {
       n = n.parentElement; if (!n) break;
-      const d = [...n.querySelectorAll('[id$="_DATETIME"], [aria-label*="Date" i], time')].filter(h => !body.contains(h) && (h.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const d = [...n.querySelectorAll('[id$="_DATETIME"], [aria-label*="Date" i], time')].filter(h => above(h, body));
       for (let k = d.length - 1; k >= 0; k--) { const t = Date.parse(((d[k].getAttribute('datetime') || d[k].textContent || '').replace(/^\s*[A-Za-z]{3,9},?\s+/, ''))); if (!isNaN(t)) return t; }
     }
     return Infinity;
+  }
+  // the message's own block: the biggest box around it that holds no other message
+  function boxOf(from, pane) { let box = from; while (box.parentElement && box.parentElement !== pane && box.parentElement.querySelectorAll(FROMS).length === 1) box = box.parentElement; return box; }
+  function blockOf(body) {
+    const f = fromOf(body); if (f) return boxOf(f, paneOf(body));
+    let n = body.parentElement, last = n;
+    for (let i = 0; i < 10 && n && n !== document.body; i++, n = n.parentElement) { const other = [...n.querySelectorAll(BODY_SEL)].some(b => b !== body && !body.contains(b) && !b.contains(body)); if (other || n.getAttribute('role') === 'main') break; last = n; }
+    return last;
+  }
+  // who it went to and whether files came with it, only when Outlook shows it right there
+  function extras(body) {
+    const box = blockOf(body); if (!box) return { to: null, hasAttachment: null, history: false };
+    const to = [];
+    [...box.querySelectorAll('[id$="_TO"], [id$="_CC"]')].filter(e => above(e, body)).slice(0, 4).forEach(e => { [e, ...e.querySelectorAll('[title*="@"], [aria-label*="@"]')].forEach(x => { const m = ((x.getAttribute('title') || '') + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x === e ? x.textContent || '' : '')).match(new RegExp(EMAIL_RE.source, 'g')); if (m) to.push(...m.map(v => v.toLowerCase())); }); });
+    const files = [...box.querySelectorAll('[role="option"][aria-label], [role="listitem"][aria-label]')].some(e => /\.(?:pdf|docx?|xlsx?|png|jpe?g|csv|zip|eml|msg)\b/i.test(e.getAttribute('aria-label') || ''));
+    // "Show message history": Outlook folded an older thread under this message, so it is a reply even when its subject lost the RE:
+    const history = [...box.querySelectorAll('[aria-label*="message history" i], [title*="message history" i]')].some(e => !e.closest('[contenteditable="true"]'));
+    return { to: to.length ? [...new Set(to)] : null, hasAttachment: files, history };
+  }
+
+  // ---------- threads you've already answered ----------
+  // A thread you've already answered (or a reply in any thread) never opens TRUCKR on its own.
+  // Alt+Shift+T or the popup's "Show it here" brings it back for that one conversation.
+  const DONE = {}, FORCED = new Set();
+  // remembered per carrier: DAT's subject ("New London, OH to Benton Hbr, MI for 12/01") is the same for every carrier who asks
+  const doneKey = (conv, who) => conv && who ? conv + '|' + String(who).toLowerCase() : '';
+  chrome.storage.local.get('doneThreads').then(r => { Object.assign(DONE, (r && r.doneThreads) || {}); }).catch(() => {});
+  let doneT = null;
+  const markDone = key => {
+    if (!key || DONE[key]) return; DONE[key] = Date.now();
+    clearTimeout(doneT); doneT = setTimeout(async () => { try { const { doneThreads = {} } = await chrome.storage.local.get('doneThreads'); const all = Object.assign(doneThreads, DONE); Object.keys(all).forEach(k => { if (Date.now() - all[k] > 30 * 864e5) delete all[k]; }); await chrome.storage.local.set({ doneThreads: all }); } catch (e) { /* */ } }, 1500);
+  };
+  const REPLIED_RE = /From:\s*Collin Morrow|collin@fidefreight\.com>?\s*(?:\n|.){0,40}?wrote:|Collin Morrow\s*<?collin@fidefreight\.com>?\s*wrote:|On .{4,80}Collin Morrow.{0,60}wrote:/i;
+  // a folded message of yours in the same conversation: your name standing on its own, outside this message's From and To lines
+  function youWroteIn(body, st) {
+    let pane = body; for (let i = 0; i < 16 && pane.parentElement && pane.parentElement !== document.body; i++) { pane = pane.parentElement; if (pane.getAttribute('role') === 'main' || (st.subjEl && pane.contains(st.subjEl) && i > 5)) break; }
+    if (!st.subjEl || !pane.contains(st.subjEl)) return false;
+    const found = document.evaluate(".//*[not(*) and (normalize-space(text())='Collin Morrow' or starts-with(normalize-space(text()),'Collin Morrow<') or starts-with(normalize-space(text()),'Collin Morrow <'))]", pane, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+    for (let i = 0; i < found.snapshotLength; i++) {
+      const e = found.snapshotItem(i);
+      if (e.closest(BODY_SEL) || inEditor(e) || e.closest('truckr-bar, fide-spot-post, [role="tree"], [role="navigation"], [role="banner"]') || isRecipient(e, true)) continue;
+      if (!(e.compareDocumentPosition(st.subjEl) & Node.DOCUMENT_POSITION_PRECEDING)) continue; // above the subject: Outlook's own header, not a message
+      if (above(e, body) && st.fromEl && (st.fromEl.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING)) continue; // between this carrier's From line and the text: the To line
+      let a = e, box = false; for (let k = 0; k < 8 && a && a !== pane; k++, a = a.parentElement) if (a.querySelector('[contenteditable="true"]')) { box = true; break; }
+      if (!box) return true; // a reply box being written is not an answer yet
+    }
+    return false;
   }
 
   // ---------- Outlook reply ----------
   const vis = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const editors = () => [...document.querySelectorAll('[contenteditable="true"][aria-label*="essage body" i], div[contenteditable="true"][role="textbox"], div.editable[contenteditable="true"]')].filter(vis);
-  async function replyWith(body, text, all) {
+  // Outlook reuses the same boxes for the next email, so `same` is asked before the click and again before anything is typed
+  async function replyWith(body, text, all, same) {
+    if (!same()) return false;
     const before = new Set(editors());
     const lab = b => (b.getAttribute('aria-label') || b.getAttribute('title') || b.textContent || '').trim();
     const btns = [...document.querySelectorAll('button, [role="button"], [role="menuitem"]')].filter(vis);
-    const pick = re => { const bs = btns.filter(b => re.test(lab(b))); if (!bs.length) return null; const above = bs.filter(b => b.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING); return above[above.length - 1] || bs[0]; };
-    const btn = all ? (pick(/^reply[\s-]*all$/i) || pick(/^reply$/i)) : (pick(/^reply$/i) || pick(/^reply[\s-]*all$/i));
+    const pick = re => { const bs = btns.filter(b => re.test(lab(b))); if (!bs.length) return null; const up = bs.filter(b => b.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING); return up[up.length - 1] || bs[0]; };
+    const REPLY = /^reply$/i, REPLY_ALL = /^reply[\s-]*all$/i, order = all ? [REPLY_ALL, REPLY] : [REPLY, REPLY_ALL];
+    const box = blockOf(body), own = btns.filter(b => box && box.contains(b) && !body.contains(b));
+    let btn = own.find(b => order[0].test(lab(b))) || own.find(b => order[1].test(lab(b))) || null;
+    if (!btn && threadOf(body).n < 2) btn = pick(order[0]) || pick(order[1]); // the ribbon's Reply answers whichever message Outlook has selected: only safe when there is one
     if (!btn) return false;
     btn.click();
     let ed = null;
     for (let i = 0; i < 40 && !ed; i++) { await sleep(120); ed = editors().find(e => !before.has(e)) || null; }
-    if (!ed) return false;
+    if (!ed || !same(true)) return false;
     ed.focus();
     const sel = window.getSelection(), range = document.createRange();
     range.setStart(ed, 0); range.collapse(true); sel.removeAllRanges(); sel.addRange(range);
@@ -115,251 +189,172 @@
     return ok;
   }
 
-  // ---------- the bar ----------
-  const CSS = `
-  :host{all:initial;display:block;margin:6px 0 10px}
-  .bar{font:13px "Segoe UI",system-ui,Arial,sans-serif;color:#f3f1ec;background:#1f1f1e;border:1px solid #3b3a37;border-left:3px solid #ff5e14;border-radius:10px;padding:8px 10px}
-  .top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .logo{font-weight:800;letter-spacing:1px;font-size:13px;margin-right:4px}.logo span{color:#ff5e14}
-  .chip{background:#2a2927;border:1px solid #3b3a37;border-radius:999px;padding:1px 8px;font-size:12px;color:#d8d5ce;white-space:nowrap}
-  .chip.src{border-color:#ff5e14;color:#ff8a4c;font-weight:600}
-  .chip.warn{border-color:#d9a400;color:#ffd257;white-space:normal}.chip.ok{border-color:#2f7d46;color:#7fdc98}.chip.bad{border-color:#8a2f2f;color:#ff6b6b}
-  .chip a{color:inherit}
-  .sp{flex:1}
-  .row{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}
-  .muted{color:#a9a69e;font-size:12px}
-  select,input,textarea{font:13px "Segoe UI",Arial;background:#171716;color:#f3f1ec;border:1px solid #3b3a37;border-radius:7px;padding:4px 6px}
-  select{max-width:520px}
-  textarea{width:100%;box-sizing:border-box;font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px;line-height:1.35;resize:vertical}
-  input:focus,select:focus,textarea:focus{outline:none;border-color:#ff5e14}
-  input.need{border-color:#ff6b6b}
-  button{cursor:pointer;border-radius:8px;border:1px solid #ff5e14;background:#ff5e14;color:#fff;font-weight:600;font-size:12.5px;padding:5px 14px}
-  button:hover{background:#ff8a4c;border-color:#ff8a4c}
-  button.ghost{background:transparent;color:#ff8a4c}
-  button.x{background:transparent;border-color:#3b3a37;color:#a9a69e;padding:3px 8px}
-  .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:6px}
-  .grid label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:#a9a69e}
-  .grid label.w2{grid-column:span 2}.grid label.w4{grid-column:span 4}
-  .msg{font-size:12px;color:#7fdc98}.msg.bad{color:#ff6b6b}
-  .hide{display:none}
-  .top{cursor:pointer;user-select:none}
-  .chev{color:#a9a69e;font-size:12px;padding:0 4px}
-  .bar.closed [data-body]{display:none}
-  .bar.closed{padding:5px 10px}`;
-
-  function summary(l) {
-    const bits = [l.equipmentName || l.equipment, l.length ? Math.round(l.length) + "'" : '', l.weight ? Math.round(l.weight).toLocaleString() + ' lbs' : '', l.rate ? TR.money(l.rate) : 'no rate', l.pickupDate ? 'PU ' + TR.md(l.pickupDate) : ''].filter(Boolean);
-    const src = l.src === 'manual' ? 'saved by you' : l.customer ? l.customer : l.src === 'spotr' ? 'SPOTR' : l.src;
-    return `${l.covered ? '[COVERED] ' : l.cancelled ? '[CANCELLED] ' : ''}${TR.laneText(l.origin, l.dest)}${l.picks && l.picks.length + l.drops.length > 2 ? ` (${l.picks.length} PU ${l.drops.length} DEL)` : ''} · ${bits.join(' · ')} · ${src}${l.sf ? ' · ' + l.sf.name : ''}${l.boards && l.boards.length ? ' · on ' + l.boards.map(b => b === 'dat' ? 'DAT' : 'Truckstop').join(' + ') : ''}${l.down ? ' · not on the boards now' : ''}${l.sameBoardTwice ? ' · posted ' + l.copies + 'x' : ''}${l.teammate ? " · teammate's post" : ''}${l.sf && l.sf.by ? ' · built by ' + l.sf.by : ''}`;
+  // ---------- one email, read once ----------
+  const hashOf = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
+  const seenState = new WeakMap(); // body element -> what was read, so an unchanged email costs almost nothing on the next pass
+  // Outlook reuses the same box for the next email: the text, the From line and the subject all have to be the ones that were read
+  const stamp = (body, st) => { const tc = [body, ...(REST.get(body) || [])].map(b => b.textContent || '').join('|'); return tc.length + '|' + tc.slice(0, 80) + '|' + tc.slice(-80) + '|' + [st.fromEl, st.subjEl].map(e => e ? (e.isConnected ? (e.getAttribute('title') || '') + (e.getAttribute('aria-label') || '') + (e.textContent || '').slice(0, 200) : 'gone') : '-').join('|'); };
+  function read(body) {
+    const old = seenState.get(body), now = Date.now();
+    if (old && old.from.email && old.quick === stamp(body, old)) return old;
+    const from = senderFor(body), subj = subjectFor(body), text = textOf(body);
+    const st = { subj: subj.text, subjEl: subj.el, from: { email: from.email, name: from.name }, fromEl: from.el, t: text, conv: TR.convKey(subj.text, from.email), at: now, time: mailTime(body), extra: null, v: null, vKey: '' };
+    st.id = st.conv + '|' + st.from.email + '|' + hashOf(st.subj + '|' + text.slice(0, 1500));
+    st.key = doneKey(st.conv, st.from.email);
+    if (old && old.sig0 === hashOf(st.subj + text)) st.at = old.at; // still waiting for the same email's From line
+    st.sig0 = hashOf(st.subj + text);
+    st.quick = stamp(body, st);
+    seenState.set(body, st);
+    return st;
   }
-  const SRC_NAME = { dat: 'DAT', truckstop: 'Truckstop', loadlink: 'Loadlink', '123loadboard': '123Loadboard' };
-
-  const CLOSED = new Set(); // conversations you've collapsed (stay collapsed while Outlook is open)
-  function mount(host, ctx) {
-    const root = host.shadowRoot || host.attachShadow({ mode: 'open' });
-    const { inq, m, body } = ctx;
-    let load = ctx.load;
-    const srcName = SRC_NAME[TR.sourceOf(inq, load)] || 'Email';
-    const chips = [`<span class="chip src">${esc(srcName)} inquiry</span>`];
-    if (inq.lane) chips.push(`<span class="chip">${esc(TR.laneText(inq.lane.o, inq.lane.d))}</span>`);
-    if (inq.date) chips.push(`<span class="chip">${esc(TR.md(inq.date))}</span>`);
-    if (inq.mc) chips.push(`<span class="chip">MC ${esc(inq.mc)}</span>`);
-    if (inq.offer) chips.push(`<span class="chip warn">${inq.offer === 'posted' ? 'takes posted rate' : 'offer ' + esc(TR.money(inq.offer))}</span>`);
-    if (inq.ask) chips.push(`<span class="chip">${esc(inq.ask)}</span>`);
-    if (inq.replied) chips.push(`<span class="chip ok">you already answered in this thread</span>`);
-    const opts = m.ranked.map((r, i) => `<option value="${i}">${esc(summary(r.load))}</option>`).join('');
-    root.innerHTML = `<style>${CSS}</style><div class="bar">
-      <div class="top" data-top title="Click to hide or show TRUCKR"><span class="logo">TRUCK<span>R</span></span>${chips.join('')}<span class="sp"></span><span class="chev" data-chev></span></div><div data-body>
-      <div class="row" data-pickrow>${m.ranked.length ? `<select data-pick>${opts}${''}<option value="new">+ Not listed: enter this load's details</option></select>` : `<span class="muted">No posted load matches${inq.lane ? ' ' + esc(TR.laneText(inq.lane.o, inq.lane.d)) : ''}.</span><button class="ghost" data-new>Enter details</button>`}<span class="muted" data-st></span></div>
-      <div data-main>
-        <div class="row" data-sfrow></div>
-        <div class="row" data-needrow></div>
-        <div class="row"><textarea data-txt rows="9" spellcheck="false"></textarea></div>
-        <div class="row"><button data-reply>Reply</button><button class="ghost" data-copy>Copy</button><button class="ghost" data-edit>Edit load</button><span class="msg" data-msg></span></div>
-      </div>
-      <div class="hide" data-ed>
-        <div class="grid">
-          <label>PU date<input data-f="puDate" placeholder="11/12"></label><label>DEL date<input data-f="delDate" placeholder="11/13"></label>
-          <label>PU hours<input data-f="pu" placeholder="07:00-15:00"></label><label>DEL hours<input data-f="del" placeholder="07:00-15:00"></label>
-          <label>Weight (lbs)<input data-f="weight"></label><label>Length (ft)<input data-f="length"></label>
-          <label class="w2">Commodity<input data-f="commodity"></label><label>Rate ($)<input data-f="rate"></label><label>Equipment<input data-f="equipmentName" placeholder="Flatbed"></label>
-          <label class="w4">Accessorials / notes (tarps, coil racks, edge protectors...)<input data-f="notes"></label>
-        </div>
-        <div class="row"><button data-save>Save</button><button class="ghost" data-cancel>Cancel</button><span class="muted">Saved for this load, so the next carrier on this lane gets it too.</span></div>
-      </div></div></div>`;
-    const $ = s => root.querySelector(s);
-    const txt = $('[data-txt]'), msg = (t, bad) => { const e = $('[data-msg]'); e.textContent = t; e.className = 'msg' + (bad ? ' bad' : ''); };
-    let dirty = false;
-    txt.oninput = () => { dirty = true; host._busy = true; };
-    root.addEventListener('focusin', () => { host._busy = true; });
-    root.addEventListener('focusout', () => { setTimeout(() => { if (!dirty && !root.activeElement && $('[data-ed]').classList.contains('hide')) host._busy = false; }, 0); });
-    const render = () => {
-      if (!load) { $('[data-main]').classList.add('hide'); return; }
-      $('[data-main]').classList.remove('hide');
-      // Salesforce cross-check: which load it is, whether it's covered, and anything that differs from the post
-      const sf = load.sf, ch = (load.checks || []).filter(c => c.k !== 'status');
-      $('[data-sfrow]').innerHTML = sf ? `<span class="chip ${load.covered || load.cancelled ? 'bad' : 'ok'}">${sf.url ? `<a href="${esc(sf.url)}" target="_blank">${esc(sf.name)}</a>` : esc(sf.name)} · ${esc(sf.status || '?')}${sf.by ? ' · built by ' + esc(sf.by) : ''}</span>${load.covered ? '<span class="chip bad">covered in Salesforce: take the post down</span>' : load.cancelled ? '<span class="chip bad">cancelled in Salesforce: take the post down</span>' : ''}${load.covered || load.cancelled ? '<button class="ghost" data-reopen title="A new quote on this lane: answer with the load details">It\'s open again</button>' : ''}${sf.max ? `<span class="chip">max pay ${esc(TR.money(sf.max))}</span>` : ''}${ch.length ? `<span class="chip warn" title="${esc(ch.map(c => c.k + ': post ' + c.post + ' / Salesforce ' + c.sf).join('\n'))}">check: ${esc(ch.map(c => `${c.k} ${c.post} vs SF ${c.sf}`).join(' · '))}</span><button class="ghost" data-usesf>Use Salesforce details</button>` : ''}`
-        : (load.src !== 'salesforce' && STATUS && STATUS.sf && STATUS.sf.ok ? '<span class="chip warn">not built in Salesforce yet</span>' : '')
-          + (!sf && load.sfPast ? `<span class="chip" title="An earlier load on this lane, not this post">earlier ${load.sfPast.url ? `<a href="${esc(load.sfPast.url)}" target="_blank">${esc(load.sfPast.name)}</a>` : esc(load.sfPast.name)} was ${esc((load.sfPast.status || '').toLowerCase())}</span>` : '');
-      const us = $('[data-usesf]'); if (us) us.onclick = () => { load = TR.useSf(load); host._load = load; render(); };
-      const ro = $('[data-reopen]'); if (ro) ro.onclick = () => { load = Object.assign({}, load, { covered: false, cancelled: false, sf: null, sfPast: load.sf ? { name: load.sf.name, status: load.sf.status, url: load.sf.url } : load.sfPast }); host._load = load; render(); };
-      const miss = (load.covered || load.cancelled) ? [] : TR.missing(load);
-      $('[data-needrow]').innerHTML = !load.rate && !load.covered && !load.cancelled && !ctx.load?.rate ? `<span class="muted">No target rate, so the reply asks for their best rate. Or add one:</span> Rate $<input data-rate size="7" placeholder="1,600"><span class="muted">${inq.offer && inq.offer !== 'posted' ? 'carrier offered ' + esc(TR.money(inq.offer)) : ''}</span>` : '';
-      const ri = $('[data-rate]');
-      if (ri) ri.oninput = () => { const v = Number(ri.value.replace(/[$,\s]/g, '')); load = Object.assign({}, load, { rate: v > 0 ? v : null }); txt.value = TR.buildReply(load, inq, SETTINGS); };
-      txt.value = TR.buildReply(load, inq, SETTINGS); dirty = false;
-      txt.rows = Math.min(16, txt.value.split('\n').length + 1);
-    };
-    render();
-    const pick = $('[data-pick]');
-    if (pick) {
-      const bi = m.best ? m.ranked.findIndex(r => r.load === m.best) : -1;
-      if (bi >= 0) pick.value = String(bi); else { pick.insertAdjacentHTML('afterbegin', '<option value="" selected>Which load is this? (no sure match)</option>'); pick.value = ''; load = null; render(); }
-      pick.onchange = () => { if (pick.value === 'new') { load = null; render(); openEditor(true); return; } load = pick.value === '' ? null : m.ranked[Number(pick.value)].load; host._load = load; render(); };
-    }
-    const nb = $('[data-new]'); if (nb) nb.onclick = () => openEditor(true);
-    const twoLoads = !m.best && m.ranked.length > 1 && m.ranked[1].s >= 85;
-    if (twoLoads) $('[data-st]').textContent = `You have ${m.ranked.filter(r => r.s >= 85).length} loads on this lane: pick the one they're asking about (weight / rate in the list).`;
-    else if (!m.best && !host._synced) $('[data-st]').textContent = 'Checking DAT, Truckstop and Salesforce for this lane…';
-    const barEl = $('.bar'), ck = ctx.conv || inq.subject || '';
-    const setClosed = c => { barEl.classList.toggle('closed', c); $('[data-chev]').textContent = c ? '▸ show' : '▾ hide'; if (ck) { if (c) CLOSED.add(ck); else CLOSED.delete(ck); } };
-    setClosed(CLOSED.has(ck));
-    $('[data-top]').onclick = e => { if (e.target.closest('a')) return; setClosed(!barEl.classList.contains('closed')); };
-    $('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(txt.value); msg('Copied'); } catch (e) { msg("Couldn't copy", true); } };
-    const doReply = async () => {
-      if (!load) { msg('Pick the load first', true); return false; }
-      const ok = await replyWith(body, txt.value, !!SETTINGS.replyAll);
-      if (ok) msg('Reply opened. Review it and hit Send.');
-      else { try { await navigator.clipboard.writeText(txt.value); } catch (e) { /* */ } msg("Couldn't open the reply box, so it's copied. Click Reply and paste.", true); }
-      if (ok && load.rate && (!ctx.load || ctx.load.rate !== load.rate) && load.uid && load.src !== 'manual') chrome.runtime.sendMessage({ type: 'SAVE_EDIT', uid: load.uid, edit: { rate: load.rate } }).catch(() => {});
-      if (ok) markDone(doneKey(ctx.conv, inq.from && (inq.from.email || inq.from)));
-      chrome.runtime.sendMessage({ type: 'LOG_REPLY', entry: { lane: inq.lane ? TR.laneText(inq.lane.o, inq.lane.d) : inq.subject, to: inq.from, mc: inq.mc, source: TR.sourceOf(inq, load), load: load.uid, edited: dirty, ok } }).catch(() => {});
-      return ok;
-    };
-    $('[data-reply]').onclick = doReply;
-    host._reply = doReply;
-
-    // ---- edit / enter a load ----
-    const F = k => root.querySelector(`[data-f="${k}"]`);
-    function openEditor(isNew) {
-      $('[data-ed]').classList.remove('hide');
-      const l = load || {};
-      const src = TR.sourceOf(inq, l);
-      const H = l.hours ? ((src === 'truckstop' ? [l.hours.ts, l.hours.dat] : [l.hours.dat, l.hours.ts]).find(h => h && (h.pu || h.del)) || {}) : {};
-      F('pu').value = H.pu || ''; F('del').value = H.del || '';
-      F('puDate').value = TR.md(l.pickupDate || inq.date || ''); F('delDate').value = TR.md(l.deliveryDate || '');
-      F('weight').value = l.weight || ''; F('length').value = l.length || ''; F('commodity').value = l.commodity || ''; F('rate').value = l.rate || '';
-      F('equipmentName').value = l.equipmentName || (inq.equipment || ''); F('notes').value = [l.notes, (l.options || []).join(', ')].filter(Boolean).join(', ');
-      $('[data-ed]').dataset.isNew = isNew ? '1' : '';
-      F(isNew ? 'pu' : 'rate').focus();
-    }
-    $('[data-edit]').onclick = () => openEditor(false);
-    $('[data-cancel]').onclick = () => $('[data-ed]').classList.add('hide');
-    $('[data-save]').onclick = async () => {
-      const n = v => { const x = Number(String(v).replace(/[$,\s]/g, '')); return x > 0 ? x : null; };
-      const pu = TR.hoursRange(F('pu').value) || F('pu').value.trim(), del = TR.hoursRange(F('del').value) || F('del').value.trim();
-      const eqn = F('equipmentName').value.trim();
-      const edit = { weight: n(F('weight').value), length: n(F('length').value), commodity: F('commodity').value.trim(), rate: n(F('rate').value), equipmentName: eqn,
-        equipment: /van/i.test(eqn) ? 'van' : /hot/i.test(eqn) ? 'hotshot' : /step/i.test(eqn) ? 'stepdeck' : /flat/i.test(eqn) ? 'flatbed' : (load && load.equipment) || '',
-        notes: F('notes').value.trim(), options: [], hours: { dat: { pu, del }, ts: { pu, del } } };
-      const iso = v => { const m = String(v || '').match(/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/); if (!m) return ''; const now = new Date(); let y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : now.getFullYear(); if (!m[3] && Number(m[1]) < now.getMonth() - 5) y++; return `${y}-${String(m[1]).padStart(2, '0')}-${String(m[2]).padStart(2, '0')}`; };
-      const pd = iso(F('puDate').value), dd = iso(F('delDate').value);
-      if (pd) edit.pickupDate = pd; if (dd) edit.deliveryDate = dd;
-      if ($('[data-ed]').dataset.isNew || !load) {
-        if (!inq.lane) { msg('No lane in this email to save it under', true); return; }
-        const L = Object.assign({ origin: inq.lane.o, dest: inq.lane.d, pickupDate: inq.date || '', picks: [], drops: [], boards: inq.source === 'dat' || inq.source === 'truckstop' ? [inq.source] : [] }, edit);
-        const r = await chrome.runtime.sendMessage({ type: 'SAVE_LOAD', load: L }).catch(() => null);
-        if (r && r.ok) { load = Object.assign(L, { uid: r.uid, src: 'manual' }); }
-      } else {
-        await chrome.runtime.sendMessage({ type: 'SAVE_EDIT', uid: load.uid, edit }).catch(() => null);
-        load = Object.assign({}, load, edit);
-      }
-      $('[data-ed]').classList.add('hide');
-      host._load = load; render(); msg('Saved');
-    };
-  }
+  const ledgerSent = new Map();
+  const apiFor = (host, body, st) => ({
+    /* opening: the box may be redrawn by Outlook, but if emails are on screen one of them has to be this one */
+    reply: text => replyWith(body, String(text || ''), !!SETTINGS.replyAll, opening => {
+      if (body.isConnected && read(body).id === host._id) return true; if (!opening) return false;
+      const on = messages().map(read); return !on.length || on.some(x => x.conv === st.conv && x.from.email === st.from.email); }),
+    copy: async text => { try { await navigator.clipboard.writeText(String(text || '')); return true; } catch (e) { return false; } },
+    markDone: () => { host._answeredHere = st.id; markDone(st.key); },
+    mute: async how => {
+      host._mutedHere = st.id;
+      if (host._key) send({ type: 'INQUIRY_ACT', key: host._key, action: 'muted' });
+      const by = how === 'sender'; if (by) MUTED.senders[st.from.email] = Date.now(); else MUTED.convs[st.key || st.conv] = Date.now(); /* this carrier's email only: every carrier on a DAT post writes with the same subject */
+      FORCED.delete(st.conv);
+      return send(by ? { type: 'MUTE', sender: st.from.email, on: true } : { type: 'MUTE', conv: st.key || st.conv, on: true });
+    },
+    send, log: () => LOG, onLog: fn => { logFns.add(fn); return () => logFns.delete(fn); }
+  });
 
   // ---------- watching Outlook ----------
-  const hashOf = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
-  let busy = false;
+  const barOf = body => { let e = body.previousElementSibling; while (e && e.nodeName !== 'TRUCKR-BAR' && e.nodeName === 'FIDE-SPOT-POST') e = e.previousElementSibling; return e && e.nodeName === 'TRUCKR-BAR' ? e : null; };
+  const spotrOn = body => !!(body.parentElement && body.parentElement.querySelector(':scope > fide-spot-post'));
+  const ownFolder = () => /\/(sentitems|drafts|outbox)\b/i.test(location.pathname + location.hash); // your sent mail: never a carrier inquiry
+  const say = { spotr: 'SPOTR has this email.', folder: 'This is your own sent mail.', done: 'You already answered this carrier.', later: "This isn't a carrier's first email in the thread.", loading: 'Outlook is still opening this email.' };
+  const NEVER = /^(?:customer|spotr|folder)$/; // not even by hand: a customer's email is SPOTR's
+  let last = []; // the emails on screen and what was decided about each (the popup asks with WHY_HERE)
   async function scan() {
     if (!alive()) { stop(); return; }
-    const seenConv = new Set(); // one TRUCKR bar per conversation, never one per message
+    const all = messages(), info = new Map(all.map(b => [b, read(b)])), answered = new Set(), seenConv = new Set(), folder = ownFolder(), out = [];
     // TRUCKR is for the carrier's FIRST email. Once you've answered (your message is in the thread, or quoted in theirs), no bar.
-    const all = bodies(), info = new Map(), answered = new Set();
-    for (const b of all) {
-      const subj = subjectFor(b), from = senderFor(b), t = b.innerText || '';
-      const conv = subj.replace(/^(?:\s*(?:re|fw|fwd)\s*:\s*)+/i, '').trim().toLowerCase();
-      info.set(b, { subj, from, t, conv });
-      if (conv && !/@fidefreight\.com$/i.test(from.email || '') && REPLIED_RE.test(t)) { answered.add(doneKey(conv, from.email)); markDone(doneKey(conv, from.email)); } // they quoted your answer
-    }
+    for (const b of all) { const x = info.get(b); if (x.key && !OURS.test(x.from.email) && REPLIED_RE.test(x.t)) { answered.add(x.key); markDone(x.key); } }
     // your own message on screen answers the carrier it's addressed to (quoted "From: … <email>"), else the carriers who wrote before it
     for (const b of all) {
-      const x = info.get(b); if (!x.conv || !/@fidefreight\.com$/i.test(x.from.email || '')) continue;
+      const x = info.get(b); if (!x.conv || !OURS.test(x.from.email)) continue;
       const quoted = ((x.t.match(/From:[^\n<]*<([^>\s]+@[^>\s]+)>/i) || [])[1] || '').toLowerCase();
-      for (const c of all) { const y = info.get(c); if (y.conv !== x.conv || /@fidefreight\.com$/i.test(y.from.email || '')) continue;
-        const who = (y.from.email || '').toLowerCase();
-        if (quoted ? quoted === who : mailTime(c) <= mailTime(b)) { answered.add(doneKey(x.conv, who)); markDone(doneKey(x.conv, who)); } }
+      for (const c of all) { const y = info.get(c); if (y.conv !== x.conv || !y.key || OURS.test(y.from.email)) continue; if (quoted ? quoted === y.from.email : y.time <= x.time) { answered.add(y.key); markDone(y.key); } }
     }
     // the carrier's first message in the conversation = the oldest one on screen
-    const firstOf = new Map();
-    for (const b of all) { const x = info.get(b); if (!x.conv || /@fidefreight\.com$/i.test(x.from.email || '')) continue; const prev = firstOf.get(x.conv); if (!prev || mailTime(b) < mailTime(prev)) firstOf.set(x.conv, b); }
-    const ownFolder = /\/(sentitems|drafts|outbox)\b/i.test(location.pathname + location.hash); // your sent mail: never a carrier inquiry
+    const firstOf = new Map(), spotrConv = new Set();
+    for (const b of all) { const x = info.get(b); if (x.conv && spotrOn(b)) spotrConv.add(x.conv); if (!x.conv || OURS.test(x.from.email)) continue; const prev = firstOf.get(x.conv); if (!prev || x.time < info.get(prev).time) firstOf.set(x.conv, b); }
     for (const body of all) {
-      if (ownFolder) { const ex = body.previousElementSibling; if (ex && ex.nodeName === 'TRUCKR-BAR') ex.remove(); continue; }
-      const { t: text, subj: subject, from, conv } = info.get(body);
-      if (text.length < 3) continue;
-      const k = hashOf(subject + '|' + from.email + '|' + text.slice(0, 600)) + ':' + bookGen;
-      const existing = body.previousElementSibling && body.previousElementSibling.nodeName === 'TRUCKR-BAR' ? body.previousElementSibling : null;
-      // SPOTR's email (a customer's load / quote): TRUCKR never shows on the same email
-      if (body.parentElement && body.parentElement.querySelector(':scope > fide-spot-post')) { body.parentElement.querySelectorAll(':scope > truckr-bar').forEach(e => e.remove()); continue; }
-      if (existing && (existing.dataset.k === k || existing._dismissed || existing._busy)) continue; // never redraw while you're typing in it
-      if (!from.email && !existing) { setTimeout(kick, 600); } // the From line may still be loading
-      const inq = TR.parseInquiry({ subject, from, body: text }, { customers: CUSTOMERS });
-      inq.body = text;
-      if (inq.skip) { if (existing) existing.remove(); continue; }
-      const m = TR.match(inq, BOOK);
-      if (!inq.lane && !m.best) { if (existing) existing.remove(); continue; } // no lane and no sure load: not something TRUCKR should guess at
-      const quiet = !FORCED.has(conv) && (REPLY_SUBJ.test(subject) || answered.has(doneKey(conv, from.email)) || !!DONE[doneKey(conv, from.email)]); // past the first email: stay out of the way
-      if (quiet || (conv && (seenConv.has(conv) || (!FORCED.has(conv) && firstOf.get(conv) && firstOf.get(conv) !== body)))) { if (existing) existing.remove(); continue; }
-      if (conv) seenConv.add(conv);
-      const host = existing || document.createElement('truckr-bar');
-      host.dataset.k = k;
-      if (!existing) body.parentElement.insertBefore(host, body);
-      mount(host, { inq, m, body, load: m.best, conv });
-      // nothing matched yet: your posts may have changed since the last sync — pull them once and look again
-      if (!m.best && !host._synced) { host._synced = true; chrome.runtime.sendMessage({ type: 'SYNC', mode: 'light' }).catch(() => {}); }
+      const st = info.get(body), forced = FORCED.has(st.conv);
+      let host = barOf(body);
+      const drop = () => { if (host) { host.remove(); host = null; } };
+      const note = (shown, code, why, load, lane) => { out.push({ body, st, shown, code, why, load: load ? { uid: load.uid, lane: TR.laneText(load.origin, load.dest), rate: load.rate || null } : null, lane: lane || '', forced }); };
+      if (host && host._id && host._id !== st.id) { if (host._busy && host._mail === st.subj + '|' + st.from.email) host._id = st.id; else drop(); } // same email still filling in while you type: keep it. Else Outlook put another email in this box: never leave the last one's bar on it
+      if (folder) { drop(); note(false, 'folder', say.folder); continue; }
+      // SPOTR's email (a customer's load / quote): TRUCKR never shows on the same email, whichever of the two got here first
+      if (spotrOn(body) || (st.conv && spotrConv.has(st.conv))) { if (body.parentElement) body.parentElement.querySelectorAll(':scope > truckr-bar').forEach(e => e.remove()); note(false, 'spotr', say.spotr); continue; }
+      if (!st.from.email && Date.now() - st.at < 4000) { drop(); note(false, 'loading', say.loading); setTimeout(kick, 500); continue; } // the From line may still be loading
+      const th = threadOf(body), alone = th.n > 1 && !th.you && !th.others; /* a carrier who wrote twice and has no answer yet still gets the bar */
+      const live = gen + '|' + (st.extra ? 1 : 0) + (alone ? 'a' : '');
+      if (!st.v || st.vKey !== live) {
+        if (!st.extra) st.extra = extras(body);
+        const inq = TR.parseInquiry({ subject: st.subj, from: st.from, body: st.t }, { customers: CUSTOMERS }, isFinite(st.time) ? new Date(st.time) : undefined); inq.body = st.t;
+        const m = TR.match(inq, BOOK);
+        st.v = { inq, m, gate: TR.gate(inq, m, { book: BOOK, muted: MUTED, now: Date.now(), to: st.extra.to, hasAttachment: st.extra.hasAttachment, reply: st.extra.history && !alone, conv: st.conv }) };
+        st.vKey = gen + '|1' + (alone ? 'a' : '');
+      }
+      const { inq, m, gate } = st.v, lane = inq.lane ? TR.laneText(inq.lane.o, inq.lane.d) : '';
+      const hide = (code, why) => { drop(); note(false, code, why, m.best, lane); };
+      if (NEVER.test(gate.code)) { hide(gate.code, gate.why); continue; }
+      if (host && host._mutedHere === st.id) { note(false, 'muted', gate.why, m.best, lane); continue; } // its own "muted" note takes itself away
+      if (st.conv && seenConv.has(st.conv)) { hide('later', say.later); continue; } // one TRUCKR bar per conversation, never one per message
+      if (firstOf.get(st.conv) && firstOf.get(st.conv) !== body) { hide('later', say.later); continue; }
+      if (!forced) {
+        if (!gate.show) { hide(gate.code, gate.why); continue; }
+        if (th.you) { markDone(st.key); hide('answered', 'You already answered in this thread.'); continue; }
+        if (th.others) { hide('later', say.later); continue; } // someone else is in this thread too: not a carrier's first email
+        if (answered.has(st.key) || youWroteIn(body, st)) { markDone(st.key); hide('answered', 'You already answered in this thread.'); continue; }
+        /* a newer email from a carrier you answered before is a new question: right away under a subject like "Load", after half a day under the same lane */
+        const fresh = DONE[st.key] && isFinite(st.time) && !st.extra.history && th.n === 1 && st.time > DONE[st.key] + (inq.laneFrom === 'subject' ? 12 * 36e5 : 6e4);
+        if (DONE[st.key] && !fresh && !(host && host._answeredHere === st.id)) { hide('done', say.done); continue; } // the bar you just used stays until you leave the email
+      } else if (OURS.test(st.from.email) && all.some(b => b !== body && info.get(b).conv === st.conv && !OURS.test(info.get(b).from.email))) { hide('own', gate.why); continue; } // brought back by hand: it goes on the carrier's message, not yours
+      if (st.conv) seenConv.add(st.conv);
+      note(true, gate.show ? gate.code : 'forced', gate.why, m.best, lane);
+      const k = st.id + ':' + gen + (forced ? ':f' : '');
+      if (host && (host.dataset.k === k || host._dismissed || host._busy)) continue; // never redraw while you're typing in it
+      if (!host) { host = document.createElement('truckr-bar'); body.parentElement.insertBefore(host, body); }
+      host.dataset.k = k; host._id = st.id; host._mail = st.subj + '|' + st.from.email;
+      let entry = null; try { entry = typeof TRP !== 'undefined' ? TRP.entry(inq, m.best, st.conv) : null; } catch (e) { /* the bar still works without the log */ }
+      host._key = entry ? entry.key : '';
+      host._load = m.best;
+      TRBAR.mount(host, { id: st.id, inq, m, body, load: m.best, conv: st.conv, key: host._key, gate, settings: SETTINGS, status: STATUS, forced, api: host._api && host._apiId === st.id ? host._api : (host._apiId = st.id, host._api = apiFor(host, body, st)) });
+      // the carrier log: once per email, and again only when it finds its load
+      if (entry && entry.key && ledgerSent.get(st.id) !== (entry.load || '-')) { ledgerSent.set(st.id, entry.load || '-'); if (ledgerSent.size > 500) ledgerSent.delete(ledgerSent.keys().next().value); send({ type: 'INQUIRY_SEEN', entry }); }
+      // nothing matched yet: your posts may have changed since the last sync, so pull them once and look again
+      if (!m.best && !host._synced) { host._synced = true; send({ type: 'SYNC', mode: 'light' }); }
     }
-  }
-  let t = null;
-  const kick = () => { clearTimeout(t); t = setTimeout(async () => { if (document.hidden) return; if (busy) { kick(); return; } busy = true; try { await scan(); } catch (e) { /* never break Outlook */ } busy = false; }, 120); };
-  const obs = new MutationObserver(recs => {
-    for (const r of recs) {
-      const tg = r.target;
-      if (tg.nodeName === 'TRUCKR-BAR' || tg.isContentEditable) continue;
-      if ([...r.addedNodes].some(n => n.nodeName === 'TRUCKR-BAR')) continue;
-      if (r.addedNodes.length || r.removedNodes.length) { kick(); return; }
-    }
-  });
-  obs.observe(document.documentElement, { childList: true, subtree: true });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) kick(); });
-  function stop() { obs.disconnect(); try { chrome.storage.onChanged.removeListener(onStore); } catch (e) { /* */ } }
-  window.__truckrOutlook = { stop };
-  // bring TRUCKR back on the conversation(s) open on screen
-  function showHere() {
-    bodies().filter(vis).forEach(b => { const c = subjectFor(b).replace(/^(?:\s*(?:re|fw|fwd)\s*:\s*)+/i, '').trim().toLowerCase(); if (c) FORCED.add(c); });
-    document.querySelectorAll('truckr-bar').forEach(b => { b.dataset.k = ''; });
-    kick();
+    last = out;
   }
 
-  chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+  // wait for Outlook to settle, but never more than half a second behind it; while you type a reply, stay out of the way
+  let t = null, busy = false, firstKick = 0;
+  const typing = () => { const a = document.activeElement; return !!a && a.nodeName !== 'TRUCKR-BAR' && (a.isContentEditable || /^(?:INPUT|TEXTAREA)$/.test(a.nodeName)) && Date.now() - lastKey < 1200; };
+  let lastKey = 0; const onKey = () => { lastKey = Date.now(); };
+  document.addEventListener('keydown', onKey, { capture: true, passive: true });
+  async function run() {
+    t = null; if (document.hidden) { firstKick = 0; return; }
+    if (busy) { kick(); return; }
+    if (typing()) { firstKick = 0; t = setTimeout(run, 900); return; }
+    firstKick = 0; busy = true; try { await scan(); } catch (e) { /* never break Outlook */ } busy = false;
+  }
+  function kick() { const now = Date.now(); if (!firstKick) firstKick = now; if (t && now - firstKick > 450) return; clearTimeout(t); t = setTimeout(run, 120); }
+  const obs = new MutationObserver(recs => {
+    let go = false;
+    for (const r of recs) {
+      for (const n of r.addedNodes) if (n.nodeName === 'FIDE-SPOT-POST' && n.parentElement) n.parentElement.querySelectorAll(':scope > truckr-bar').forEach(e => e.remove()); // SPOTR just took this email: step aside right away
+      if (go) continue;
+      const tg = r.target;
+      if (tg.nodeName === 'TRUCKR-BAR' || tg.isContentEditable) continue;
+      const mine = n => n.nodeName === 'TRUCKR-BAR';
+      if ([...r.addedNodes, ...r.removedNodes].every(mine)) continue;
+      go = true;
+    }
+    if (go) kick();
+  });
+  obs.observe(document.documentElement, { childList: true, subtree: true });
+  const onVis = () => { if (!document.hidden) { loadBookIfOld(); kick(); } };
+  let lookedAt = Date.now(); const loadBookIfOld = () => { if (Date.now() - lookedAt > 60000) { lookedAt = Date.now(); loadBook().then(kick); } };
+  document.addEventListener('visibilitychange', onVis);
+
+  // bring TRUCKR back on the conversation(s) open on screen
+  function showHere() {
+    messages().filter(b => vis(b) || vis(b.parentElement)).forEach(b => { const c = read(b).conv; if (c) FORCED.add(c); });
+    kick();
+  }
+  async function whyHere() {
+    if (!busy) { busy = true; try { await scan(); } catch (e) { /* */ } busy = false; }
+    const seen = last.filter(x => x.body.isConnected), best = seen.find(x => x.shown) || seen.find(x => !OURS.test(x.st.from.email) && x.code !== 'later') || seen[0];
+    if (!best) return { open: false, shown: false, why: 'Open an email to use TRUCKR.', code: 'none', subject: '', from: '', conv: '', load: null, lane: '', forced: false };
+    return { open: true, shown: best.shown, why: best.why, code: best.code, subject: best.st.subj, from: best.st.from.email, conv: best.st.conv, load: best.load, lane: best.lane, forced: best.forced };
+  }
+
+  const onMsg = (msg, sender, respond) => {
     if (msg.type === 'REPLY_OPEN') {
       const bars = [...document.querySelectorAll('truckr-bar')].filter(b => b.style.display !== 'none' && vis(b));
       const b = bars.sort((a, c) => Math.abs(a.getBoundingClientRect().top) - Math.abs(c.getBoundingClientRect().top))[0];
-      if (b && b._reply) { b._reply().then(ok => respond({ ok })); return true; }
+      if (b && b._reply) { Promise.resolve(b._reply()).then(ok => respond({ ok: !!ok }), () => respond({ ok: false })); return true; }
       showHere(); respond({ ok: false, shown: true }); // no bar on this email (an answered thread): bring it back
     }
     if (msg.type === 'SHOW_BAR') { showHere(); respond({ ok: true }); }
-  });
+    if (msg.type === 'WHY_HERE') { whyHere().then(respond, () => respond(null)); return true; }
+  };
+  chrome.runtime.onMessage.addListener(onMsg);
+  function stop() {
+    obs.disconnect(); clearTimeout(t); document.removeEventListener('visibilitychange', onVis); document.removeEventListener('keydown', onKey, { capture: true }); logFns.clear();
+    try { chrome.storage.onChanged.removeListener(onStore); chrome.runtime.onMessage.removeListener(onMsg); } catch (e) { /* the extension was reloaded */ }
+  }
+  window.__truckrOutlook = { stop };
   loadBook().then(kick);
 })();
