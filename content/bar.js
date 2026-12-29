@@ -91,8 +91,8 @@ var TRBAR = (function () {
   .note.stop b{font-size:14.5px}
 
   /* body: what they want and what the load is on the left, the answer on the right */
-  .main{display:grid;grid-template-columns:minmax(0,1fr) minmax(290px,37%);gap:0 18px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
-  .left{display:flex;flex-direction:column;gap:7px;min-width:0}
+  .main{display:grid;grid-template-columns:minmax(290px,40%) minmax(0,1fr);gap:0 18px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)}
+  .info{display:flex;flex-direction:column;gap:7px;min-width:0}
   .bid{display:flex;flex-direction:column;gap:7px;min-width:0}
   .who{display:flex;align-items:baseline;gap:2px 9px;flex-wrap:wrap;line-height:1.3}
   .who .n{font-size:14.5px;font-weight:600;color:#fff;max-width:100%}
@@ -127,7 +127,7 @@ var TRBAR = (function () {
   .amt.on{border-color:rgba(255,120,140,.6)}.amt:focus-within{border-color:var(--hi);box-shadow:0 0 0 3px rgba(227,25,55,.22)}
   .cash .amt{height:23px;margin:1px 0 0 -2px}.cash .amt input{width:62px}.cash .add{display:flex;align-items:center;gap:7px}
   .warn{font-size:12px;color:var(--gold)}.warn:empty{display:none}
-  .right{display:flex;flex-direction:column;min-width:0;position:relative}
+  .write{display:flex;flex-direction:column;min-width:0;position:relative}
   .txt{flex:1 1 auto;display:block;width:100%;resize:none;border:1px solid var(--line2);border-radius:10px;background:rgba(0,0,0,.32);color:#f0f0f4;font:400 12.75px/1.31 var(--font);font-variant-numeric:tabular-nums;padding:7px 11px;min-height:96px;box-shadow:inset 0 1px 4px rgba(0,0,0,.35);scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
   .txt:focus{outline:0;border-color:var(--hi);box-shadow:0 0 0 3px rgba(227,25,55,.2)}
   .txt::placeholder{color:var(--muted)}
@@ -183,12 +183,12 @@ var TRBAR = (function () {
   .done svg{flex:0 0 auto}
 
   @container (min-width:1080px){
-    .main{grid-template-columns:minmax(0,1fr) 400px}
+    .main{grid-template-columns:430px minmax(0,1fr)}
     .bid{flex-direction:row;align-items:center;flex-wrap:wrap;gap:7px 16px}.cash{flex:0 1 auto;grid-auto-columns:minmax(112px,auto)}
   }
   @container (max-width:819px){
-    .main{grid-template-columns:minmax(0,1fr) minmax(250px,44%);gap:7px 14px}
-    .left{display:contents}.left>*{grid-column:1/-1}.left>.bid{grid-column:1}.right{grid-column:2}
+    .main{grid-template-columns:minmax(250px,44%) minmax(0,1fr);gap:7px 14px}
+    .info{display:contents}.info>*{grid-column:1/-1}.write{grid-column:1;order:1}.info>.bid{grid-column:2;order:1}
     .top:not(.one){flex-wrap:wrap}.top:not(.one)>*{order:3}.top:not(.one)>.word{order:0}.top:not(.one)>.src{order:1}.top:not(.one)>.sp{order:1}.top:not(.one)>.acts{order:1}
     .top:not(.one)::after{content:"";order:2;flex:0 0 100%;height:0;margin-top:-4px}
     .cash{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}.cash>div:nth-child(odd){border-left:0}.cash>div:nth-child(n+3){border-top:1px solid var(--line)}
@@ -206,7 +206,7 @@ var TRBAR = (function () {
   }
   @container (max-width:619px){
     .chip{padding:3px 11px}.amt input{width:56px}
-    .main{display:flex;flex-direction:column;gap:8px}
+    .main{display:flex;flex-direction:column;gap:8px}.write{order:2}
     .facts{gap:7px 12px;grid-template-columns:auto auto auto auto minmax(0,1fr)}.facts dd{font-size:13.5px}
     .who+.hist{white-space:normal}
     .cash,.cash.n1{grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:auto}.cash>div:nth-child(odd){border-left:1px solid var(--line)}.cash>div:first-child{border-left:0}.cash>div:nth-child(n+3){border-top:0}.cash.n3>div:last-child{grid-column:auto}
@@ -435,9 +435,11 @@ var TRBAR = (function () {
   function mainHtml(I) {
     const dead = closedLoad(I.load), si = I.load.standIn;
     const seg = I.list.map(r => { const off = dead && /^(details|counter|accept)$/.test(r.k) && r.k !== I.kind; return `<button role="radio" aria-checked="${r.k === I.kind}" tabindex="${r.k === I.kind ? 0 : -1}" class="${r.k === I.kind ? 'on' : ''}" data-act="kind" data-kind="${esc(r.k)}" data-k="seg-${esc(r.k)}" ${off ? 'disabled title="Press It\'s open again first"' : `title="${esc(TIP[r.k])}"`}>${esc(r.label)}</button>`; }).join('');
-    return `<div class="main"><div class="left"><div data-who>${whoHtml(I)}</div>${si ? '<div class="hist">No posted load matches this email, so the reply says it is covered.</div>' : `${factsHtml(I)}<div class="bid"><div data-money>${moneyHtml(I)}</div>${dealHtml(I)}</div>`}</div>
-      <div class="right"><textarea class="txt" data-in="text" data-k="text" spellcheck="true" aria-label="Your reply" placeholder="${TAKES[I.kind] ? 'Enter your rate and the reply writes itself.' : 'Your reply'}">${esc(I.text)}</textarea>${editedHtml(I)}</div></div>
-      <div class="foot">${si ? '<button class="quiet red" data-act="change" data-k="change">Back to your loads</button>' : `<div class="seg" role="radiogroup" aria-label="Answer with">${seg}</div>`}<span class="sp"></span>${sayHtml(I)}${si ? '' : '<button class="gh" data-act="edit" data-k="edit">Edit load</button>'}<button class="gh" data-act="copy" data-k="copy">Copy</button><button class="go big" data-act="reply" data-k="reply" title="Opens Outlook's reply with this text. You press Send." ${I.sending ? 'disabled' : ''}>${I.sending ? 'Opening' : 'Reply'}</button></div>`;
+    const write = `<div class="write"><textarea class="txt" data-in="text" data-k="text" spellcheck="true" aria-label="Your reply" placeholder="${TAKES[I.kind] ? 'Enter your rate and the reply writes itself.' : 'Your reply'}">${esc(I.text)}</textarea>${editedHtml(I)}</div>`;
+    const info = `<div class="info"><div data-who>${whoHtml(I)}</div>${si ? '<div class="hist">No posted load matches this email, so the reply says it is covered.</div>' : `${factsHtml(I)}<div class="bid"><div data-money>${moneyHtml(I)}</div>${dealHtml(I)}</div>`}</div>`;
+    const go = `<button class="go big" data-act="reply" data-k="reply" title="Opens Outlook's reply with this text. You press Send." ${I.sending ? 'disabled' : ''}>${I.sending ? 'Opening' : 'Reply'}</button><button class="gh" data-act="copy" data-k="copy">Copy</button>`;
+    return `<div class="main">${write}${info}</div>
+      <div class="foot">${go}${si ? '<button class="quiet red" data-act="change" data-k="change">Back to your loads</button>' : `<div class="seg" role="radiogroup" aria-label="Answer with">${seg}</div>`}${sayHtml(I)}<span class="sp"></span>${si ? '' : '<button class="gh" data-act="edit" data-k="edit">Edit load</button>'}</div>`;
   }
   const sayHtml = I => `<span class="say${I.say && I.say.bad ? ' bad' : ''}" data-say role="status" aria-live="polite">${esc(I.say ? I.say.t : '')}</span>`;
 
