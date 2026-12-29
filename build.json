@@ -1,11 +1,11 @@
 {
- "version": "2.0.0",
+ "version": "2.0.1",
  "files": {
   "README.txt": 2756,
   "background.js": 54676,
   "command.html": 12858,
   "command.js": 23564,
-  "content/bar.js": 67420,
+  "content/bar.js": 67526,
   "content/board.js": 3577,
   "content/dat-main.js": 3954,
   "content/outlook.js": 31745,

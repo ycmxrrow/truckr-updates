@@ -1,7 +1,7 @@
 {
  "manifest_version": 3,
  "name": "TRUCKR Pro",
- "version": "2.0.0",
+ "version": "2.0.1",
  "description": "TRUCKR Pro by Collin Morrow: one-click replies to carriers asking about your DAT and Truckstop posts, checked with Salesforce.",
  "permissions": [
   "storage",
