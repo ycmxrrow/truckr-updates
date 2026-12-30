@@ -380,7 +380,7 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
       });
       await lock('book', async () => {
         const { book = [] } = await chrome.storage.local.get('book');
-        const b = book.find(x => x.uid === msg.uid); if (b) { Object.assign(b, msg.edit, { edited: true }); await chrome.storage.local.set({ book }); badge(book); }
+        const b = book.find(x => x.uid === msg.uid); if (b) { Object.assign(b, msg.edit, { edited: true }, msg.edit && msg.edit.rate ? { rateEdited: true } : {}); await chrome.storage.local.set({ book }); badge(book); }
       });
       return respond({ ok: true });
     }
