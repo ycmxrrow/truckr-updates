@@ -14,14 +14,14 @@
   const send = msg => { try { return Promise.resolve(chrome.runtime.sendMessage(msg)).catch(() => null); } catch (e) { return Promise.resolve(null); } };
 
   // ---------- what the background keeps for this page ----------
-  let BOOK = [], SETTINGS = Object.assign({}, TR.DEFAULTS), CUSTOMERS = [], STATUS = null, MUTED = { convs: {}, senders: {} }, LOG = [], gen = 0;
+  let BOOK = [], SETTINGS = Object.assign({}, TR.DEFAULTS), CUSTOMERS = [], STATUS = null, bookAt = 0, MUTED = { convs: {}, senders: {} }, LOG = [], gen = 0;
   const logFns = new Set();
   const setMuted = v => { MUTED = Object.assign({ convs: {}, senders: {} }, v || {}); };
   // the book is read straight from TRUCKR's storage (instant); the background keeps it fresh and this page hears every change
   async function loadBook(nudge) {
     try {
       const r = await chrome.storage.local.get(['book', 'bookAt', 'bookStatus', 'settings', 'customers', 'rules', 'muted', 'carrierLog']);
-      BOOK = r.book || []; SETTINGS = Object.assign({}, TR.DEFAULTS, r.settings || {}); CUSTOMERS = r.customers || []; STATUS = r.bookStatus || null; setMuted(r.muted); LOG = r.carrierLog || []; if (r.rules) TR.setRules(r.rules); gen++;
+      BOOK = r.book || []; SETTINGS = Object.assign({}, TR.DEFAULTS, r.settings || {}); CUSTOMERS = r.customers || []; STATUS = r.bookStatus || null; bookAt = r.bookAt || 0; setMuted(r.muted); LOG = r.carrierLog || []; if (r.rules) TR.setRules(r.rules); gen++;
       if (nudge !== false && (!r.bookAt || Date.now() - r.bookAt > 90000)) send({ type: 'GET_BOOK' }); // stale: background syncs, the change arrives here
     } catch (e) { /* extension reloading */ }
   }
@@ -29,7 +29,8 @@
   const onStore = (ch, area) => {
     if (area && area !== 'local') return;
     if (ch.carrierLog) { LOG = ch.carrierLog.newValue || []; logFns.forEach(f => { try { f(LOG); } catch (e) { logFns.delete(f); } }); }
-    if (ch.bookStatus) STATUS = ch.bookStatus.newValue || null;
+    if (ch.bookAt) bookAt = ch.bookAt.newValue || 0;
+    if (ch.bookStatus) { const sig = s => JSON.stringify(Object.entries((s && s.live) || {}).map(([k, v]) => [k, !!v.ok, !!v.cached])), was = sig(STATUS); STATUS = ch.bookStatus.newValue || null; if (sig(STATUS) !== was && !ch.book) { gen++; kick(); } }
     if (ch.doneThreads && !ch.doneThreads.newValue) Object.keys(DONE).forEach(k => delete DONE[k]);
     if (!(ch.book || ch.settings || ch.rules || ch.customers || ch.muted)) return;
     if (ch.book && !ch.settings && !ch.rules && !ch.customers && !ch.muted) { const sig = JSON.stringify(ch.book.newValue || []); if (sig === lastBookSig) return; lastBookSig = sig; } // same loads as before: leave the bars alone
@@ -190,6 +191,7 @@
   }
 
   // ---------- one email, read once ----------
+  const plain = b => (b.textContent || '').replace(/\s+/g, ''); // the letters only: the same email reads the same however Outlook lays it out
   const hashOf = s => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); };
   const seenState = new WeakMap(); // body element -> what was read, so an unchanged email costs almost nothing on the next pass
   // Outlook reuses the same box for the next email: the text, the From line and the subject all have to be the ones that were read
@@ -199,7 +201,7 @@
     if (old && old.from.email && old.quick === stamp(body, old)) return old;
     const from = senderFor(body), subj = subjectFor(body), text = textOf(body);
     const st = { subj: subj.text, subjEl: subj.el, from: { email: from.email, name: from.name }, fromEl: from.el, t: text, conv: TR.convKey(subj.text, from.email), at: now, time: mailTime(body), extra: null, v: null, vKey: '' };
-    st.id = st.conv + '|' + st.from.email + '|' + hashOf(st.subj + '|' + text.slice(0, 1500));
+    st.id = st.conv + '|' + st.from.email + '|' + hashOf(plain(body).slice(0, 1200));
     st.key = doneKey(st.conv, st.from.email);
     if (old && old.sig0 === hashOf(st.subj + text)) st.at = old.at; // still waiting for the same email's From line
     st.sig0 = hashOf(st.subj + text);
@@ -210,9 +212,15 @@
   const ledgerSent = new Map();
   const apiFor = (host, body, st) => ({
     /* opening: the box may be redrawn by Outlook, but if emails are on screen one of them has to be this one */
-    reply: text => replyWith(body, String(text || ''), !!SETTINGS.replyAll, opening => {
-      if (body.isConnected && read(body).id === host._id) return true; if (!opening) return false;
-      const on = messages().map(read); return !on.length || on.some(x => x.conv === st.conv && x.from.email === st.from.email); }),
+    /* Outlook can swap the text box of an open email for a new one: always work from the box this bar sits on right now. It is the same email
+       when the sender and subject are, and its text starts the same way (2.0.0 compared too strictly and refused to open the reply) */
+    reply: text => {
+      const now = () => messages().find(b => barOf(b) === host) || (body.isConnected ? body : null), was = host._text || plain(body).slice(0, 200);
+      const same = opening => {
+        const mine = b => { const x = read(b), t = plain(b).slice(0, 200), n = Math.min(t.length, was.length); return x.conv === st.conv && x.from.email === st.from.email && t.slice(0, n) === was.slice(0, n); };
+        const b = now(); if (b && mine(b)) return true; if (!opening) return false;
+        const on = messages(); return !on.length || on.some(mine); };
+      return replyWith(now() || body, String(text || ''), !!SETTINGS.replyAll, same); },
     copy: async text => { try { await navigator.clipboard.writeText(String(text || '')); return true; } catch (e) { return false; } },
     markDone: () => { host._answeredHere = st.id; markDone(st.key); },
     mute: async how => {
@@ -285,13 +293,15 @@
       const k = st.id + ':' + gen + (forced ? ':f' : '');
       if (host && (host.dataset.k === k || host._dismissed || host._busy)) continue; // never redraw while you're typing in it
       if (!host) { host = document.createElement('truckr-bar'); body.parentElement.insertBefore(host, body); }
-      host.dataset.k = k; host._id = st.id; host._mail = st.subj + '|' + st.from.email;
+      host.dataset.k = k; host._id = st.id; host._mail = st.subj + '|' + st.from.email; host._text = plain(body).slice(0, 200);
       let entry = null; try { entry = typeof TRP !== 'undefined' ? TRP.entry(inq, m.best, st.conv) : null; } catch (e) { /* the bar still works without the log */ }
       host._key = entry ? entry.key : '';
       host._load = m.best;
       TRBAR.mount(host, { id: st.id, inq, m, body, load: m.best, conv: st.conv, key: host._key, gate, settings: SETTINGS, status: STATUS, forced, api: host._api && host._apiId === st.id ? host._api : (host._apiId = st.id, host._api = apiFor(host, body, st)) });
       // the carrier log: once per email, and again only when it finds its load
       if (entry && entry.key && ledgerSent.get(st.id) !== (entry.load || '-')) { ledgerSent.set(st.id, entry.load || '-'); if (ledgerSent.size > 500) ledgerSent.delete(ledgerSent.keys().next().value); send({ type: 'INQUIRY_SEEN', entry }); }
+      // a carrier's email just opened: read your posts again now, so an edit or repost from a minute ago is in the reply
+      if (m.best && host._fresh !== st.id) { host._fresh = st.id; if (Date.now() - bookAt > 12000) send({ type: 'SYNC', mode: 'light' }); }
       // nothing matched yet: your posts may have changed since the last sync, so pull them once and look again
       if (!m.best && !host._synced) { host._synced = true; send({ type: 'SYNC', mode: 'light' }); }
     }

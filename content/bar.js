@@ -376,6 +376,12 @@ var TRBAR = (function () {
       const ch = (l.checks || []).filter(c => c && c.k !== 'status');
       if (ch.length && l.sf) out.push(`<div class="note"><span class="t"><b>Post vs Salesforce:</b> ${ch.map(c => `${esc(c.k)} ${esc(c.post)} vs <s>${esc(c.sf)}</s>`).join(' · ')}</span><button class="gh" data-act="usesf" data-k="usesf">Use Salesforce details</button></div>`);
     }
+    // a board TRUCKR couldn't read: say so, because the rate and details may be from before your last edit
+    if (!closedLoad(l)) {
+      const live = (I.ctx.status && I.ctx.status.live) || {}, bad = [['dat', 'DAT'], ['truckstop', 'Truckstop']].filter(([k]) => live[k] && (!live[k].ok || live[k].cached) && ((l.boards || []).includes(k) || (!l.fromLive && k === 'dat')));
+      if (bad.length) { const names = bad.map(b => b[1]).join(' and '), away = bad.filter(([k]) => /other computer|elsewhere/i.test(live[k].error || ''));
+        out.push(`<div class="note stop" role="alert"><span class="t"><b>Check the rate.</b> ${away.length ? `${esc(names)} is in use on your other computer, so these details may be old.` : `TRUCKR can't read ${esc(names)} right now, so these details may be old. Open ${esc(names)} and sign in.`}</span>${away.length ? `<button class="gh" data-act="here" data-site="${esc(away.map(b => b[0]).join())}" data-k="here">Use it here</button>` : ''}</div>`); }
+    }
     if (I.ctx.forced && I.ctx.gate && I.ctx.gate.show === false && I.ctx.gate.why) out.push(`<div class="hist" style="margin-top:7px">You opened TRUCKR here. It stayed off because: ${esc(I.ctx.gate.why)}</div>`);
     return out.join('');
   }
@@ -401,6 +407,7 @@ var TRBAR = (function () {
     const had = toNum(I.orig && I.orig.rate) || (st.mods.edit && toNum(st.mods.edit.rate)) || (st.mods.sf && rate);
     if (rate && had && st.mods.rate === undefined) cells.push(`<div><span class="lab">Your post</span><span class="v">${money(rate)}</span>${l.miles ? `<small><span>$${(rate / l.miles).toFixed(2)}</span> <span>a mile</span></small>` : ''}</div>`);
     else cells.push(`<div><label><span class="lab">No posted rate</span><span class="add"><span class="amt">$<input data-in="rate" data-k="rate" inputmode="numeric" autocomplete="off" placeholder="Add one" aria-label="Add a rate to the reply" value="${esc(st.mods.rate ? st.mods.rate.toLocaleString('en-US') : '')}"></span><small><span>blank asks</span> <span>for theirs</span></small></span></label></div>`);
+    if (!rate && toNum(l.sf && l.sf.offer)) cells.push(`<div class="mine"><span class="lab">Salesforce offer</span><span class="v">${money(toNum(l.sf.offer))}</span><small title="Never goes in a reply"><span>only you</span> <span>see this</span></small></div>`);
     if (of) {
       const gap = rate ? of - rate : 0, over = max && of > max;
       cells.push(`<div class="${over ? 'over' : !rate ? '' : gap > 0 ? 'up' : 'good'}"><span class="lab">They ask</span><span class="v">${money(of)}</span>${!rate ? '' : `<small><span>${gap ? money(Math.abs(gap)) + (gap > 0 ? ' over' : ' under') : 'same as'}</span> <span${gap ? ' class="o"' : ''}>your post</span></small>`}</div>`);
@@ -622,6 +629,7 @@ var TRBAR = (function () {
     if (a === 'reset') { delete st.texts[I.kind]; delete st.bases[I.kind]; I.focus = 'text'; render(I); return; }
     if (a === 'reply') { doReply(I); return; }
     if (a === 'copy') { if (!I.text.trim()) { say(I, 'Nothing to copy yet', true); return; } copyText(I, I.text).then(ok => say(I, ok ? 'Copied' : "Couldn't copy", !ok)); return; }
+    if (a === 'here') { el.disabled = true; el.textContent = 'Switching'; Promise.all(String(el.dataset.site || '').split(',').filter(Boolean).map(site => send(I, { type: 'TRUCKR_USE_HERE', site }))).then(() => send(I, { type: 'SYNC', mode: 'light' })); return; }
     if (a === 'usesf') { st.mods.sf = true; delete st.mods.rate; rewrite(I); I.focus = 'reply'; render(I); return; }
     if (a === 'open') { st.mods.open = true; st.kind = ''; I.focus = 'reply'; render(I); return; }
     if (a === 'change') { st.view = 'pick'; if (I.load && I.load.standIn) { st.pick = null; st.view = 'main'; } I.say = null; I.focus = 'pick0'; render(I); return; }
