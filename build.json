@@ -1,5 +1,5 @@
 {
- "version": "2.0.2",
+ "version": "2.0.3",
  "files": {
   "README.txt": 2756,
   "background.js": 54731,
@@ -21,7 +21,7 @@
   "lib/pro-data.js": 14881,
   "lib/pro-glow.js": 748,
   "lib/pro-pages.js": 13846,
-  "lib/truckr.js": 110993,
+  "lib/truckr.js": 111459,
   "offscreen.html": 113,
   "offscreen.js": 1822,
   "popup.html": 17474,
